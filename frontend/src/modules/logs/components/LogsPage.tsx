@@ -15,12 +15,11 @@ import {
   type VoidComponent,
 } from "solid-js";
 import { core } from "@/modules/core/core.state";
-import { parseInstant } from "@/modules/core/core.utils";
+import { errorText, parseInstant } from "@/modules/core/core.utils";
 import type { LogLevel } from "@/modules/logs/logs.constants";
 import { logTailQueryOptions, openLogFolder } from "@/modules/logs/logs.query";
 import {
   containsSelection,
-  errorText,
   fieldSummary,
   filterEntries,
   isAtBottom,

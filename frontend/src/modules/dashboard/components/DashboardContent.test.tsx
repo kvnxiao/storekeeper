@@ -10,7 +10,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async (command: string) => {
     switch (command) {
       case "get_config":
-        throw new Error(CONFIG_ERROR);
+        throw { code: "CONFIG_INVALID", message: CONFIG_ERROR };
       case "get_all_resources":
         return { games: {}, lastUpdated: Temporal.Instant.fromEpochMilliseconds(0).toString() };
       default:

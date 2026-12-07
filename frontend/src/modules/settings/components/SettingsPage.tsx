@@ -4,6 +4,7 @@ import ArrowLeft from "lucide-solid/icons/arrow-left";
 import CircleExclamationPoint from "lucide-solid/icons/circle-exclamation-point";
 import { createMemo, For, onMount, Show, type VoidComponent } from "solid-js";
 import { core } from "@/modules/core/core.state";
+import { errorText } from "@/modules/core/core.utils";
 import type { ResourceType } from "@/modules/games/games.constants";
 import { GAMES } from "@/modules/games/games.registry";
 import type { GameId } from "@/modules/games/games.types";
@@ -56,7 +57,7 @@ const SettingsForm: VoidComponent<SettingsFormProps> = (props) => {
   const isDefaultValue = form.useStore((state) => state.isDefaultValue);
 
   const saveError = () =>
-    save.error ? m.settings_failed_to_save({ error: String(save.error) }) : null;
+    save.error ? m.settings_failed_to_save({ error: errorText(save.error) }) : null;
 
   const resourceLimits = createMemo(() => {
     const limits = new Map<GameId, Partial<Record<ResourceType, ResourceLimits>>>();
@@ -226,7 +227,7 @@ export const SettingsPage: VoidComponent = () => {
             fallback={<p class="text-zinc-500 dark:text-zinc-400">{m.settings_loading()}</p>}
           >
             {(error) => (
-              <p class="text-red-500">{m.settings_failed_to_load({ error: String(error()) })}</p>
+              <p class="text-red-500">{m.settings_failed_to_load({ error: errorText(error()) })}</p>
             )}
           </Show>
         </div>

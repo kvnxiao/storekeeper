@@ -148,11 +148,3 @@ export function containsSelection(element: Node): boolean {
   const anchor = selection.anchorNode;
   return anchor !== null && element.contains(anchor);
 }
-
-/** Read a rejected Tauri command's message before stringifying the value. */
-export function errorText(error: unknown): string {
-  if (typeof error === "object" && error !== null && "message" in error) {
-    return String(error.message);
-  }
-  return String(error);
-}

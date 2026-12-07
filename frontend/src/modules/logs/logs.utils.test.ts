@@ -3,7 +3,6 @@ import { LOG_LEVELS } from "@/modules/logs/logs.constants";
 import {
   admitsLevel,
   containsSelection,
-  errorText,
   fieldSummary,
   filterEntries,
   isAtBottom,
@@ -137,19 +136,6 @@ describe("fieldSummary", () => {
     expect(fieldSummary(entry({ fields: { risk_code: 5001, retry: false } }))).toBe(
       "risk_code=5001 retry=false",
     );
-  });
-});
-
-describe("errorText", () => {
-  it("reads the message off a rejected command", () => {
-    expect(errorText({ code: "IO_ERROR", message: "failed to open the log file" })).toBe(
-      "failed to open the log file",
-    );
-  });
-
-  it("falls back to the value itself when it carries no message", () => {
-    expect(errorText("boom")).toBe("boom");
-    expect(errorText(null)).toBe("null");
   });
 });
 

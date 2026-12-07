@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/solid-query";
 import { type Component, createMemo, For, Show, type VoidComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { errorText } from "@/modules/core/core.utils";
 import { StaminaGameSection } from "@/modules/games/components/StaminaGameSection";
 import { HsrResource, WuwaResource, ZzzResource } from "@/modules/games/games.constants";
 import { GAMES } from "@/modules/games/games.registry";
@@ -41,7 +42,7 @@ export const DashboardContent: VoidComponent = () => {
   return (
     <>
       <Show when={loadError()}>
-        {(error) => <ErrorBanner class="mb-3">{String(error())}</ErrorBanner>}
+        {(error) => <ErrorBanner class="mb-3">{errorText(error())}</ErrorBanner>}
       </Show>
 
       <main class="space-y-2">
