@@ -14,14 +14,14 @@ use tauri::Emitter;
 ///
 /// This allows storing different game client types in a single collection,
 /// enabling dynamic iteration and fetching without explicit per-game fields.
-pub struct GameClientRegistry {
+pub(crate) struct GameClientRegistry {
     clients: HashMap<GameId, Box<dyn DynGameClient>>,
 }
 
 impl GameClientRegistry {
     /// Creates a new empty registry.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             clients: HashMap::new(),
         }
@@ -30,7 +30,7 @@ impl GameClientRegistry {
     /// Registers a game client in the registry.
     ///
     /// If a client for the same game already exists, it will be replaced.
-    pub fn register(&mut self, client: Box<dyn DynGameClient>) {
+    pub(crate) fn register(&mut self, client: Box<dyn DynGameClient>) {
         let id = client.game_id();
         tracing::debug!(game_id = ?id, "Registering game client");
         self.clients.insert(id, client);
@@ -38,19 +38,19 @@ impl GameClientRegistry {
 
     /// Returns the number of registered clients.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.clients.len()
     }
 
     /// Returns true if any clients are registered.
     #[must_use]
-    pub fn has_any(&self) -> bool {
+    pub(crate) fn has_any(&self) -> bool {
         !self.clients.is_empty()
     }
 
     /// Returns the games that currently have a registered client.
     #[must_use]
-    pub fn game_ids(&self) -> HashSet<GameId> {
+    pub(crate) fn game_ids(&self) -> HashSet<GameId> {
         self.clients.keys().copied().collect()
     }
 
@@ -64,7 +64,10 @@ impl GameClientRegistry {
     /// Emits a per-game event after each successful fetch.
     /// Returns a map from game ID to the JSON-serialized resources.
     /// Clients that fail to fetch are logged and skipped.
-    pub async fn fetch_all(&self, app_handle: &AppHandle) -> HashMap<GameId, serde_json::Value> {
+    pub(crate) async fn fetch_all(
+        &self,
+        app_handle: &AppHandle,
+    ) -> HashMap<GameId, serde_json::Value> {
         provider_batch::batch_by_provider(&self.clients, None, |game_id, client| {
             let app_handle = app_handle.clone();
             Box::pin(async move {
@@ -91,7 +94,7 @@ impl GameClientRegistry {
     /// Fetches resources from a subset of registered clients.
     ///
     /// Same as `fetch_all` but only processes games in the given set.
-    pub async fn fetch_for_games(
+    pub(crate) async fn fetch_for_games(
         &self,
         game_ids: &HashSet<GameId>,
         app_handle: &AppHandle,

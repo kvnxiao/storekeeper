@@ -3,6 +3,16 @@
 
 allow-expect-in-tests = true
 allow-print-in-tests = true
+allow-indexing-slicing-in-tests = true
+allow-panic-in-tests = true
+avoid-breaking-exported-api = false
+max-fn-params-bools = 1
+
+# Span guards must not live across an await; instrument the future instead.
+await-holding-invalid-types = [
+    "tracing::span::Entered",
+    "tracing::span::EnteredSpan",
+]
 
 # Domain and vendor spellings that read as names, not code identifiers.
 # `..` extends clippy's built-in list rather than replacing it.

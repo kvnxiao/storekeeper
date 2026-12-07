@@ -29,7 +29,7 @@ use tokio::sync::watch;
 /// for dynamic game support without explicit per-game fields.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AllResources {
+pub(crate) struct AllResources {
     /// Resources keyed by game ID.
     ///
     /// Each value is a JSON array of the game's resource types.
@@ -43,7 +43,7 @@ pub struct AllResources {
 /// All daily reward status from all games.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AllDailyRewardStatus {
+pub(crate) struct AllDailyRewardStatus {
     /// Reward status keyed by game ID.
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub games: HashMap<GameId, serde_json::Value>,
@@ -73,7 +73,7 @@ fn merge_game_resources(
 
 /// Inner state data protected by `RwLock`.
 #[derive(Default)]
-pub struct StateData {
+pub(crate) struct StateData {
     /// Cached resources from all games.
     pub resources: AllResources,
 
@@ -98,7 +98,7 @@ pub struct StateData {
 
 /// Application state wrapper.
 #[derive(Clone)]
-pub struct AppState {
+pub(crate) struct AppState {
     /// Inner state protected by async `RwLock`.
     pub inner: Arc<RwLock<StateData>>,
     refreshing: Arc<AtomicBool>,
@@ -112,7 +112,7 @@ pub struct AppState {
 impl AppState {
     /// Creates a new application state with default values.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let data = StateData::default();
         let poll_interval_secs = watch::Sender::new(data.config.general.poll_interval_secs);
         Self {
@@ -128,7 +128,7 @@ impl AppState {
     /// Attempts to load configuration and secrets files. If they don't exist,
     /// creates default config files first, then loads them.
     #[must_use]
-    pub fn with_config() -> Self {
+    pub(crate) fn with_config() -> Self {
         if let Err(e) = ensure_configs_exist() {
             tracing::warn!("Failed to ensure config files exist: {e}");
         }
@@ -163,13 +163,13 @@ impl AppState {
     }
 
     /// Gets a clone of the current resources.
-    pub async fn get_resources(&self) -> AllResources {
+    pub(crate) async fn get_resources(&self) -> AllResources {
         let state = self.inner.read().await;
         state.resources.clone()
     }
 
     /// Updates the resources.
-    pub async fn set_resources(&self, resources: AllResources) {
+    pub(crate) async fn set_resources(&self, resources: AllResources) {
         let mut state = self.inner.write().await;
         state.resources = resources;
     }
@@ -178,26 +178,26 @@ impl AppState {
     ///
     /// Returns `true` if this call acquired the refresh slot.
     #[must_use]
-    pub fn try_start_refresh(&self) -> bool {
+    pub(crate) fn try_start_refresh(&self) -> bool {
         self.refreshing
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_ok()
     }
 
     /// Marks refresh as finished.
-    pub fn finish_refresh(&self) {
+    pub(crate) fn finish_refresh(&self) {
         self.refreshing.store(false, Ordering::Release);
     }
 
     /// Wakes the scheduler to re-evaluate config (e.g. after auto-claim
     /// changes).
-    pub fn wake_scheduler(&self) {
+    pub(crate) fn wake_scheduler(&self) {
         self.scheduler_notify.notify_one();
     }
 
     /// Returns the scheduler notify handle for use in the scheduler task.
     #[must_use]
-    pub fn scheduler_notify(&self) -> Arc<Notify> {
+    pub(crate) fn scheduler_notify(&self) -> Arc<Notify> {
         Arc::clone(&self.scheduler_notify)
     }
 
@@ -205,7 +205,10 @@ impl AppState {
     /// cached resources.
     ///
     /// Emits per-game update events via the app handle as each game completes.
-    pub async fn refresh_all_resources(&self, app_handle: &tauri::AppHandle) -> AllResources {
+    pub(crate) async fn refresh_all_resources(
+        &self,
+        app_handle: &tauri::AppHandle,
+    ) -> AllResources {
         let registry = {
             let state = self.inner.read().await;
             Arc::clone(&state.registry)
@@ -223,12 +226,12 @@ impl AppState {
 
     /// Subscribes to the configured poll interval, in seconds.
     #[must_use]
-    pub fn subscribe_poll_interval(&self) -> watch::Receiver<u64> {
+    pub(crate) fn subscribe_poll_interval(&self) -> watch::Receiver<u64> {
         self.poll_interval_secs.subscribe()
     }
 
     /// Returns whether any game clients are configured.
-    pub async fn has_clients(&self) -> bool {
+    pub(crate) async fn has_clients(&self) -> bool {
         let registry = {
             let state = self.inner.read().await;
             Arc::clone(&state.registry)
@@ -237,19 +240,19 @@ impl AppState {
     }
 
     /// Gets the cached daily reward status.
-    pub async fn get_daily_reward_status(&self) -> AllDailyRewardStatus {
+    pub(crate) async fn get_daily_reward_status(&self) -> AllDailyRewardStatus {
         let state = self.inner.read().await;
         state.daily_reward_status.clone()
     }
 
     /// Updates the cached daily reward status.
-    pub async fn set_daily_reward_status(&self, status: AllDailyRewardStatus) {
+    pub(crate) async fn set_daily_reward_status(&self, status: AllDailyRewardStatus) {
         let mut state = self.inner.write().await;
         state.daily_reward_status = status;
     }
 
     /// Fetches daily reward status from all configured games.
-    pub async fn fetch_all_daily_reward_status(&self) -> AllDailyRewardStatus {
+    pub(crate) async fn fetch_all_daily_reward_status(&self) -> AllDailyRewardStatus {
         let daily_reward_registry = {
             let state = self.inner.read().await;
             Arc::clone(&state.daily_reward_registry)
@@ -268,7 +271,7 @@ impl AppState {
     /// every game only runs at startup, at the daily reset, and after a claim.
     /// Without this, one failed request hides that game's claim badge until the
     /// next of those. Returns whether the cache changed.
-    pub async fn refill_missing_daily_reward_status(&self) -> bool {
+    pub(crate) async fn refill_missing_daily_reward_status(&self) -> bool {
         let (daily_reward_registry, missing) = {
             let state = self.inner.read().await;
             let missing: HashSet<GameId> = state
@@ -313,7 +316,7 @@ impl AppState {
     /// # Errors
     ///
     /// Returns an error if the game is not configured or the claim fails.
-    pub async fn claim_daily_reward_for_game(
+    pub(crate) async fn claim_daily_reward_for_game(
         &self,
         game_id: GameId,
     ) -> anyhow::Result<serde_json::Value> {
@@ -329,7 +332,7 @@ impl AppState {
     /// # Errors
     ///
     /// Returns an error if the game is not configured or the fetch fails.
-    pub async fn get_daily_reward_status_for_game(
+    pub(crate) async fn get_daily_reward_status_for_game(
         &self,
         game_id: GameId,
     ) -> anyhow::Result<serde_json::Value> {
@@ -343,7 +346,7 @@ impl AppState {
     /// Gets the list of games that have auto-claim enabled.
     ///
     /// Returns a list of `(GameId, Option<ClaimTime>)` pairs.
-    pub async fn get_auto_claim_games(&self) -> Vec<(GameId, Option<ClaimTime>)> {
+    pub(crate) async fn get_auto_claim_games(&self) -> Vec<(GameId, Option<ClaimTime>)> {
         let state = self.inner.read().await;
         GameId::all()
             .iter()
@@ -357,14 +360,14 @@ impl AppState {
     /// Returns true if auto-claim is enabled in config and the game is
     /// registered in the daily reward registry. Does not check if already
     /// claimed today - that is determined by fetching status from the API.
-    pub async fn should_auto_claim_game(&self, game_id: GameId) -> bool {
+    pub(crate) async fn should_auto_claim_game(&self, game_id: GameId) -> bool {
         let state = self.inner.read().await;
         state.config.games.auto_claim_enabled(game_id)
             && state.daily_reward_registry.has_game(game_id)
     }
 
     /// Fetches resources from a subset of configured game clients.
-    pub async fn fetch_resources_for_games(
+    pub(crate) async fn fetch_resources_for_games(
         &self,
         game_ids: &HashSet<GameId>,
         app_handle: &tauri::AppHandle,
@@ -377,7 +380,7 @@ impl AppState {
     }
 
     /// Fetches daily reward status from a subset of configured games.
-    pub async fn fetch_daily_reward_status_for_games(
+    pub(crate) async fn fetch_daily_reward_status_for_games(
         &self,
         game_ids: &HashSet<GameId>,
     ) -> HashMap<GameId, serde_json::Value> {
@@ -398,7 +401,7 @@ impl AppState {
     ///
     /// - Publishes a changed poll interval to `subscribe_poll_interval`
     ///   receivers, which reschedules the polling loop.
-    pub async fn apply_config(
+    pub(crate) async fn apply_config(
         &self,
         config: AppConfig,
         secrets: SecretsConfig,

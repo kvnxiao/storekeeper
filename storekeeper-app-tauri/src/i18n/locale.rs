@@ -29,7 +29,7 @@ fn match_supported_locale(locale: &str) -> Option<&'static str> {
 /// - If `None`, detects the system locale via `sys_locale`.
 /// - Falls back to `"en"` if no match is found.
 #[must_use]
-pub fn resolve_locale(config_language: Option<&str>) -> &'static str {
+pub(crate) fn resolve_locale(config_language: Option<&str>) -> &'static str {
     if let Some(lang) = config_language {
         if let Some(matched) = match_supported_locale(lang) {
             return matched;

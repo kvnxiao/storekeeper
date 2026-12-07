@@ -157,35 +157,23 @@ ltmid_v2 = ""
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HoyolabSecrets {
     /// `HoYoLab` account ID v2 (`ltuid_v2` cookie).
-    #[serde(default)]
-    pub ltuid_v2: String,
+    #[serde(default, rename = "ltuid_v2")]
+    pub ltuid: String,
 
     /// `HoYoLab` token v2 (`ltoken_v2` cookie).
-    #[serde(default)]
-    pub ltoken_v2: String,
+    #[serde(default, rename = "ltoken_v2")]
+    pub ltoken: String,
 
     /// `HoYoLab` mid token v2 (`ltmid_v2` cookie).
-    #[serde(default)]
-    pub ltmid_v2: String,
+    #[serde(default, rename = "ltmid_v2")]
+    pub ltmid: String,
 }
 
 impl HoyolabSecrets {
     /// Checks if the required authentication fields are set.
     #[must_use]
     pub fn is_configured(&self) -> bool {
-        !self.ltuid_v2.is_empty() && !self.ltoken_v2.is_empty()
-    }
-
-    /// Returns the ltuid value for API requests.
-    #[must_use]
-    pub fn ltuid(&self) -> &str {
-        &self.ltuid_v2
-    }
-
-    /// Returns the ltoken value for API requests.
-    #[must_use]
-    pub fn ltoken(&self) -> &str {
-        &self.ltoken_v2
+        !self.ltuid.is_empty() && !self.ltoken.is_empty()
     }
 }
 

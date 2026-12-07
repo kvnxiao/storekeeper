@@ -17,6 +17,7 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/kvnxiao/storekeeper"
+publish = false
 
 [workspace.dependencies]
 # Tauri
@@ -93,17 +94,22 @@ storekeeper-game-wuwa = { path = "storekeeper-game-wuwa", version = "0.1.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
 missing_docs = "warn"
+unreachable_pub = "warn"
+unnameable_types = "warn"
+elided_lifetimes_in_paths = "warn"
 
 [workspace.lints.clippy]
 # Groups warn in source; `just lint-clippy` enforces them with `-D warnings`.
 all = { level = "warn", priority = -2 }
 pedantic = { level = "warn", priority = -2 }
 cargo = { level = "warn", priority = -2 }
+correctness = { level = "deny", priority = -1 }
 
-# Cargo group escape hatches
 multiple_crate_versions = "allow"
-cargo_common_metadata = "allow"   # storekeeper: internal crates omit readme/keywords/categories
+cast_precision_loss = "allow"
+must_use_candidate = "allow"
 
 # Don't panic
 unwrap_used = "deny"
@@ -158,11 +164,10 @@ print_stdout = "deny"
 print_stderr = "deny"
 exit = "deny"
 
-# Casts (storekeeper-specific, stricter than speccy)
+# Casts
 cast_lossless = "deny"
 cast_possible_truncation = "deny"
 cast_possible_wrap = "deny"
-cast_precision_loss = "deny"
 cast_sign_loss = "deny"
 
 # Force #[expect(..., reason = "...")] over silent #[allow]
@@ -170,7 +175,7 @@ allow_attributes = "deny"
 allow_attributes_without_reason = "deny"
 
 # Performance
-inefficient_to_string = "deny"   # storekeeper-specific
+inefficient_to_string = "deny"
 large_enum_variant = "warn"
 large_stack_arrays = "deny"
 needless_pass_by_value = "warn"
@@ -178,6 +183,15 @@ needless_pass_by_value = "warn"
 # Style
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+missing_crate_level_docs = "warn"
+
+[workspace.lints.cargo]
+# `-D warnings` on the Clippy command line does not apply to Cargo lints.
+unused_dependencies = "deny"
 
 [profile.release]
 opt-level = 3

@@ -12,9 +12,9 @@ use tauri::utils::config::Color;
 use tauri::utils::config::WindowConfig;
 
 /// Label of the primary window declared in `tauri.conf.json`.
-pub const MAIN_WINDOW_LABEL: &str = "main";
+pub(crate) const MAIN_WINDOW_LABEL: &str = "main";
 
-pub const LOGS_WINDOW_LABEL: &str = "logs";
+pub(crate) const LOGS_WINDOW_LABEL: &str = "logs";
 
 const LOGS_WINDOW_WIDTH: f64 = 900.0;
 const LOGS_WINDOW_HEIGHT: f64 = 600.0;
@@ -66,7 +66,7 @@ fn logs_window_config(main: &WindowConfig, theme: Option<Theme>) -> WindowConfig
 ///
 /// Returns an error if `tauri.conf.json` declares no main window, and if the
 /// window cannot be created or brought to the front.
-pub fn open_logs_window(app_handle: &AppHandle) -> Result<()> {
+pub(crate) fn open_logs_window(app_handle: &AppHandle) -> Result<()> {
     if let Some(window) = app_handle.get_webview_window(LOGS_WINDOW_LABEL) {
         window
             .unminimize()

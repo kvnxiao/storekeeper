@@ -8,10 +8,10 @@ use storekeeper_core::GameId;
 use storekeeper_core::ResourceNotificationConfig;
 
 /// Pre-built `HashMap` key for a (game, resource) pair.
-pub type NotifyKey = (GameId, String);
+pub(super) type NotifyKey = (GameId, String);
 
 /// Result of a `should_notify` check.
-pub enum NotifyAction {
+pub(crate) enum NotifyAction {
     /// Do not send a notification.
     Skip,
     /// Send a notification; includes the pre-built key for `record`.
@@ -27,7 +27,7 @@ impl NotifyAction {
 
 /// Tracks notification cooldown state per (game, resource) pair.
 #[derive(Default)]
-pub struct NotificationTracker {
+pub(crate) struct NotificationTracker {
     cooldowns: HashMap<NotifyKey, Timestamp>,
 }
 
@@ -41,7 +41,7 @@ impl NotificationTracker {
     ///
     /// When `cooldown_minutes` is 0, only one notification fires per window
     /// entry - no recurring reminders until the resource leaves and re-enters.
-    pub fn should_notify(
+    pub(crate) fn should_notify(
         &mut self,
         game_id: GameId,
         resource_type: &str,
@@ -103,14 +103,14 @@ impl NotificationTracker {
     }
 
     /// Records that a notification was sent for the given key.
-    pub fn record(&mut self, key: NotifyKey, now: Timestamp) {
+    pub(crate) fn record(&mut self, key: NotifyKey, now: Timestamp) {
         self.cooldowns.insert(key, now);
     }
 
     /// Clears cooldown entries for a specific game.
     ///
     /// Removes all (game, resource) cooldowns matching the given game ID.
-    pub fn clear_for_game(&mut self, game_id: GameId) {
+    pub(crate) fn clear_for_game(&mut self, game_id: GameId) {
         self.cooldowns.retain(|(id, _), _| *id != game_id);
     }
 
@@ -119,7 +119,7 @@ impl NotificationTracker {
         dead_code,
         reason = "kept for API symmetry with clear_for_game; not currently called"
     )]
-    pub fn clear_all(&mut self) {
+    pub(crate) fn clear_all(&mut self) {
         self.cooldowns.clear();
     }
 }

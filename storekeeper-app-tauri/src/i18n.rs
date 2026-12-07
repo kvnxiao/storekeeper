@@ -8,23 +8,23 @@ mod locale;
 mod parser;
 mod store;
 
-pub use format::format_duration;
-pub use format::format_time;
+pub(crate) use format::format_duration;
+pub(crate) use format::format_time;
 use icu_plurals::PluralRules;
-pub use locale::resolve_locale;
+pub(crate) use locale::resolve_locale;
 use parser::format_message;
-pub use store::Value;
-pub use store::get_current_locale;
-pub use store::init;
-pub use store::set_locale;
-pub use store::supported_locales;
+pub(crate) use store::Value;
+pub(crate) use store::get_current_locale;
+pub(crate) use store::init;
+pub(crate) use store::set_locale;
+pub(crate) use store::supported_locales;
 use store::with_messages;
 
 /// Looks up a simple message by key.
 ///
 /// Returns the key itself if not found (makes missing translations visible).
 #[must_use]
-pub fn t(key: &str) -> String {
+pub(crate) fn t(key: &str) -> String {
     with_messages(|m| {
         m.strings
             .get(key)
@@ -41,7 +41,7 @@ pub fn t(key: &str) -> String {
 /// - Plural: `{var_name, plural, one {# item} other {# items}}` where `#` is
 ///   replaced by the count
 #[must_use]
-pub fn t_args(key: &str, args: &[(&str, Value)]) -> String {
+pub(crate) fn t_args(key: &str, args: &[(&str, Value)]) -> String {
     with_messages(|m| {
         let template = match m.strings.get(key) {
             Some(s) => s.clone(),

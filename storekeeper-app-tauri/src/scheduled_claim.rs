@@ -194,7 +194,7 @@ fn handle_wake_reason(reason: &WakeReason) -> ControlFlow<(), PostWake> {
 /// - Timer expiry (wall-clock-bounded in 15 min chunks to survive OS suspend)
 /// - Config change notification via `AppState::wake_scheduler()`
 /// - Cancellation token (app shutdown)
-pub fn start_scheduled_claims(app_handle: AppHandle, cancel_token: CancellationToken) {
+pub(crate) fn start_scheduled_claims(app_handle: AppHandle, cancel_token: CancellationToken) {
     tauri::async_runtime::spawn(async move {
         tracing::info!("Starting scheduled daily reward claim task");
 

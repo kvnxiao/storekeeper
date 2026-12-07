@@ -29,7 +29,7 @@ pub(super) struct Messages {
 }
 
 /// Value type for message format argument substitution.
-pub enum Value {
+pub(crate) enum Value {
     /// A string value, substituted directly.
     String(std::string::String),
     /// A numeric value, used for plural dispatch and `#` replacement.
@@ -85,7 +85,7 @@ fn load_messages(locale_str: &str) -> Result<Messages> {
 /// # Errors
 ///
 /// Returns an error if the locale cannot be loaded or parsed.
-pub fn init(locale_str: &str) -> Result<()> {
+pub(crate) fn init(locale_str: &str) -> Result<()> {
     let messages = load_messages(locale_str)?;
     #[expect(
         clippy::let_underscore_must_use,
@@ -101,7 +101,7 @@ pub fn init(locale_str: &str) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error if the locale cannot be loaded or the lock is poisoned.
-pub fn set_locale(locale_str: &str) -> Result<()> {
+pub(crate) fn set_locale(locale_str: &str) -> Result<()> {
     let messages = load_messages(locale_str)?;
     let lock = MESSAGES
         .get()
@@ -116,13 +116,13 @@ pub fn set_locale(locale_str: &str) -> Result<()> {
 
 /// Returns the list of supported locale codes.
 #[must_use]
-pub fn supported_locales() -> Vec<&'static str> {
+pub(crate) fn supported_locales() -> Vec<&'static str> {
     SUPPORTED_LOCALES.to_vec()
 }
 
 /// Returns the currently active locale code.
 #[must_use]
-pub fn get_current_locale() -> String {
+pub(crate) fn get_current_locale() -> String {
     with_messages(|m| m.locale.to_string()).unwrap_or_else(|| DEFAULT_LOCALE.to_string())
 }
 

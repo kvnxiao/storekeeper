@@ -29,7 +29,7 @@ type OperationResult = (
 /// returns a pinned future yielding the game ID paired with the result. The
 /// closure is responsible for any side effects like event emission or
 /// inter-operation delays.
-pub async fn batch_by_provider<C, F>(
+pub(crate) async fn batch_by_provider<C, F>(
     clients: &HashMap<GameId, Box<C>>,
     game_filter: Option<&HashSet<GameId>>,
     operation: F,

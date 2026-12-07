@@ -80,7 +80,7 @@ impl ClaimTime {
 
     /// Returns the time of day, in UTC+8.
     #[must_use]
-    pub fn as_utc8_time(&self) -> Time {
+    pub fn as_utc8_time(self) -> Time {
         self.0
     }
 
@@ -88,7 +88,7 @@ impl ClaimTime {
     ///
     /// This is the inverse of `from_utc8_str`.
     #[must_use]
-    pub fn to_utc8_string(&self) -> String {
+    pub fn to_utc8_string(self) -> String {
         self.0.strftime("%H:%M").to_string()
     }
 }
@@ -158,7 +158,7 @@ pub(crate) mod claim_time_serde {
         clippy::ref_option,
         reason = "serde's `with` requires a &Option<T> signature"
     )]
-    pub fn serialize<S>(time: &Option<ClaimTime>, serializer: S) -> Result<S::Ok, S::Error>
+    pub(crate) fn serialize<S>(time: &Option<ClaimTime>, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -168,7 +168,7 @@ pub(crate) mod claim_time_serde {
         }
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<ClaimTime>, D::Error>
+    pub(crate) fn deserialize<'de, D>(deserializer: D) -> Result<Option<ClaimTime>, D::Error>
     where
         D: Deserializer<'de>,
     {

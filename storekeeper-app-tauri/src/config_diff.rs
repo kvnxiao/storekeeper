@@ -57,7 +57,7 @@ pub(crate) struct ConfigDiff {
 
 impl ConfigDiff {
     /// Returns true if nothing changed (no work needed).
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.general.is_empty()
             && !self.needs_registry_rebuild
             && self.games_to_refresh.is_empty()
@@ -473,9 +473,9 @@ mod tests {
         let old_secrets = SecretsConfig::default();
         let new_secrets = SecretsConfig {
             hoyolab: HoyolabSecrets {
-                ltuid_v2: "new_uid".to_string(),
-                ltoken_v2: "new_token".to_string(),
-                ltmid_v2: "new_mid".to_string(),
+                ltuid: "new_uid".to_string(),
+                ltoken: "new_token".to_string(),
+                ltmid: "new_mid".to_string(),
             },
             ..Default::default()
         };
