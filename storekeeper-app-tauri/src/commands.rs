@@ -101,6 +101,7 @@ pub async fn save_and_apply(
         locale_changed = diff.general.locale_changed,
         autostart_changed = diff.general.autostart_changed,
         log_level_changed = diff.general.log_level_changed,
+        poll_interval_changed = diff.general.poll_interval_changed,
         needs_registry_rebuild = diff.needs_registry_rebuild,
         games_to_refresh = ?diff.games_to_refresh,
         games_to_reset_notifications = ?diff.games_to_reset_notifications,

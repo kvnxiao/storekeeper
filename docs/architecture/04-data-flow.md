@@ -40,6 +40,7 @@ graph LR
     Save --> Diff[Diff against state snapshot]
     Diff --> Locale[Locale + tray]
     Diff --> Auto[Autostart]
+    Diff --> Poll[Reschedule polling]
     Diff --> Rebuild[Rebuild clients]
     Diff --> Refetch[Refetch changed games]
     Diff --> Cooldowns[Clear affected cooldowns]

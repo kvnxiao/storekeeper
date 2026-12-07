@@ -21,6 +21,7 @@ use storekeeper_core::SecretsConfig;
 use storekeeper_core::ensure_configs_exist;
 use tokio::sync::Notify;
 use tokio::sync::RwLock;
+use tokio::sync::watch;
 
 /// All resources from all games.
 ///
@@ -103,16 +104,22 @@ pub struct AppState {
     refreshing: Arc<AtomicBool>,
     /// Notifier to wake the scheduler when config changes.
     scheduler_notify: Arc<Notify>,
+    /// Mirrors `config.general.poll_interval_secs`; `apply_config` keeps the
+    /// two equal.
+    poll_interval_secs: watch::Sender<u64>,
 }
 
 impl AppState {
     /// Creates a new application state with default values.
     #[must_use]
     pub fn new() -> Self {
+        let data = StateData::default();
+        let poll_interval_secs = watch::Sender::new(data.config.general.poll_interval_secs);
         Self {
-            inner: Arc::new(RwLock::new(StateData::default())),
+            inner: Arc::new(RwLock::new(data)),
             refreshing: Arc::new(AtomicBool::new(false)),
             scheduler_notify: Arc::new(Notify::new()),
+            poll_interval_secs,
         }
     }
 
@@ -137,6 +144,7 @@ impl AppState {
 
         let registry = create_registry(&config, &secrets);
         let daily_reward_registry = create_daily_reward_registry(&config, &secrets);
+        let poll_interval_secs = watch::Sender::new(config.general.poll_interval_secs);
 
         Self {
             inner: Arc::new(RwLock::new(StateData {
@@ -150,6 +158,7 @@ impl AppState {
             })),
             refreshing: Arc::new(AtomicBool::new(false)),
             scheduler_notify: Arc::new(Notify::new()),
+            poll_interval_secs,
         }
     }
 
@@ -212,10 +221,10 @@ impl AppState {
         state.resources.clone()
     }
 
-    /// Returns the poll interval from config.
-    pub async fn poll_interval_secs(&self) -> u64 {
-        let state = self.inner.read().await;
-        state.config.general.poll_interval_secs
+    /// Subscribes to the configured poll interval, in seconds.
+    #[must_use]
+    pub fn subscribe_poll_interval(&self) -> watch::Receiver<u64> {
+        self.poll_interval_secs.subscribe()
     }
 
     /// Returns whether any game clients are configured.
@@ -386,26 +395,38 @@ impl AppState {
     /// registries are recreated from the new config/secrets. This is only
     /// needed when game-level settings (uid, region, enabled) or
     /// credentials change.
+    ///
+    /// - Publishes a changed poll interval to `subscribe_poll_interval`
+    ///   receivers, which reschedules the polling loop.
     pub async fn apply_config(
         &self,
         config: AppConfig,
         secrets: SecretsConfig,
         rebuild_registries: bool,
     ) {
-        if rebuild_registries {
-            let registry = create_registry(&config, &secrets);
-            let daily_reward_registry = create_daily_reward_registry(&config, &secrets);
+        let registries = rebuild_registries.then(|| {
+            (
+                create_registry(&config, &secrets),
+                create_daily_reward_registry(&config, &secrets),
+            )
+        });
+        let poll_interval_secs = config.general.poll_interval_secs;
 
-            let mut state = self.inner.write().await;
-            state.config = config;
-            state.secrets = secrets;
+        let mut state = self.inner.write().await;
+        if let Some((registry, daily_reward_registry)) = registries {
             state.registry = Arc::new(registry);
             state.daily_reward_registry = Arc::new(daily_reward_registry);
-        } else {
-            let mut state = self.inner.write().await;
-            state.config = config;
-            state.secrets = secrets;
         }
+        state.config = config;
+        state.secrets = secrets;
+
+        // Publishing under the write lock orders overlapping saves the same way
+        // for the stored config and the published interval.
+        self.poll_interval_secs.send_if_modified(|current| {
+            let changed = *current != poll_interval_secs;
+            *current = poll_interval_secs;
+            changed
+        });
     }
 }
 
@@ -672,5 +693,33 @@ mod tests {
 
         assert!(!state.refill_missing_daily_reward_status().await);
         assert!(state.get_daily_reward_status().await.games.is_empty());
+    }
+
+    #[tokio::test]
+    async fn apply_config_publishes_only_a_changed_poll_interval() {
+        let state = AppState::new();
+        let mut poll_interval = state.subscribe_poll_interval();
+        let mut config = AppConfig::default();
+
+        state
+            .apply_config(config.clone(), SecretsConfig::default(), false)
+            .await;
+        assert!(
+            !poll_interval
+                .has_changed()
+                .expect("the state keeps its sender"),
+            "saving the same interval must not wake the polling loop"
+        );
+
+        config.general.poll_interval_secs = 45;
+        state
+            .apply_config(config, SecretsConfig::default(), false)
+            .await;
+        assert!(
+            poll_interval
+                .has_changed()
+                .expect("the state keeps its sender")
+        );
+        assert_eq!(*poll_interval.borrow_and_update(), 45);
     }
 }
