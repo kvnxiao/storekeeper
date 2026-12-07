@@ -181,7 +181,7 @@ mod tests {
     fn format_time_today() {
         ensure_init();
         // Pin to noon so +1 hour never crosses midnight.
-        let now = jiff::Zoned::now()
+        let now = jiff::ZonedDateTime::now()
             .with()
             .hour(12)
             .minute(0)
@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn format_time_different_day() {
         ensure_init();
-        let now = jiff::Zoned::now();
+        let now = jiff::ZonedDateTime::now();
         let completion = now
             .checked_add(jiff::SignedDuration::from_hours(48))
             .expect("adding 48 hours is valid");

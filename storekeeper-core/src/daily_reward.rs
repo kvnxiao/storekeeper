@@ -46,7 +46,8 @@ impl DailyRewardInfo {
         // Daily rewards reset at UTC+8 (China Standard Time).
         let utc8 = TimeZone::fixed(Offset::constant(8));
         // Day-of-month is always in 1..=31, so the conversion never fails.
-        let current_day = u32::try_from(Timestamp::now().to_zoned(utc8).day()).unwrap_or(0);
+        let current_day =
+            u32::try_from(Timestamp::now().to_zoned_datetime(utc8).day()).unwrap_or(0);
 
         current_day.saturating_sub(self.total_sign_day)
     }
@@ -285,7 +286,7 @@ mod tests {
 
         let utc8 = TimeZone::fixed(Offset::constant(8));
         let current_day =
-            u32::try_from(Timestamp::now().to_zoned(utc8).day()).expect("day in range");
+            u32::try_from(Timestamp::now().to_zoned_datetime(utc8).day()).expect("day in range");
 
         let info = DailyRewardInfo::new(true, current_day);
         assert_eq!(

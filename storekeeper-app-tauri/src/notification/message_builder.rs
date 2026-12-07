@@ -46,8 +46,8 @@ pub(crate) fn build_notification_body(info: &ResourceInfo, now: Timestamp) -> St
         let max = info.max.map_or_else(|| "?".to_string(), |v| v.to_string());
         let mins_remaining = info.completion_at.duration_since(now).as_mins();
         let duration = i18n::format_duration(mins_remaining);
-        let completion_local = info.completion_at.to_zoned(TimeZone::system());
-        let now_local = now.to_zoned(TimeZone::system());
+        let completion_local = info.completion_at.to_zoned_datetime(TimeZone::system());
+        let now_local = now.to_zoned_datetime(TimeZone::system());
         let local_time = i18n::format_time(&completion_local, &now_local);
 
         i18n::t_args(
@@ -66,8 +66,8 @@ pub(crate) fn build_notification_body(info: &ResourceInfo, now: Timestamp) -> St
 
         let mins_remaining = info.completion_at.duration_since(now).as_mins();
         let duration = i18n::format_duration(mins_remaining);
-        let completion_local = info.completion_at.to_zoned(TimeZone::system());
-        let now_local = now.to_zoned(TimeZone::system());
+        let completion_local = info.completion_at.to_zoned_datetime(TimeZone::system());
+        let now_local = now.to_zoned_datetime(TimeZone::system());
         let local_time = i18n::format_time(&completion_local, &now_local);
 
         i18n::t_args(
