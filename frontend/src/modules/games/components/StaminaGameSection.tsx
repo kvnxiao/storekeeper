@@ -1,13 +1,11 @@
 import { useQuery } from "@tanstack/solid-query";
-import { Show, type VoidComponent } from "solid-js";
-import { DailyClaimBadge } from "@/modules/daily-rewards/components/DailyClaimBadge";
+import type { VoidComponent } from "solid-js";
+import { DashboardGameSection } from "@/modules/games/components/DashboardGameSection";
 import { getResourceDisplayName, getResourceIconPath } from "@/modules/games/games.constants";
 import { createStaminaResource } from "@/modules/games/games.primitives";
-import { GAME_REGISTRY } from "@/modules/games/games.registry";
 import type { GameId, GameResourceTypeMap } from "@/modules/games/games.types";
 import { StaminaCard } from "@/modules/resources/components/StaminaCard";
 import { resourcesQueryOptions } from "@/modules/resources/resources.query";
-import { GameSection } from "@/modules/ui/components/GameSection";
 
 /** Distributed over `GameId` so a game can only be paired with its own resource. */
 export type StaminaGameSectionProps = {
@@ -22,18 +20,9 @@ export const StaminaGameSection: VoidComponent<StaminaGameSectionProps> = (props
     () => props.gameId,
     () => props.resourceType,
   );
-  const game = () => GAME_REGISTRY[props.gameId];
 
   return (
-    <GameSection
-      sectionId={props.gameId}
-      title={game().name()}
-      badge={
-        <Show when={game().supportsDailyRewards}>
-          <DailyClaimBadge gameId={props.gameId} gameName={game().name()} />
-        </Show>
-      }
-    >
+    <DashboardGameSection gameId={props.gameId}>
       <StaminaCard
         gameId={props.gameId}
         iconPath={getResourceIconPath(props.resourceType)}
@@ -41,6 +30,6 @@ export const StaminaGameSection: VoidComponent<StaminaGameSectionProps> = (props
         data={stamina()}
         formattedTime={staminaTime()}
       />
-    </GameSection>
+    </DashboardGameSection>
   );
 };

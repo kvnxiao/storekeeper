@@ -1,5 +1,5 @@
 import type { VoidComponent } from "solid-js";
-import { DailyClaimBadge } from "@/modules/daily-rewards/components/DailyClaimBadge";
+import { DashboardGameSection } from "@/modules/games/components/DashboardGameSection";
 import {
   GenshinResource,
   getResourceDisplayName,
@@ -9,18 +9,12 @@ import { GameId } from "@/modules/games/games.types";
 import { createGenshinResources } from "@/modules/games/genshin/genshin.primitives";
 import { CooldownCard } from "@/modules/resources/components/CooldownCard";
 import { StaminaCard } from "@/modules/resources/components/StaminaCard";
-import { GameSection } from "@/modules/ui/components/GameSection";
-import * as m from "@/paraglide/messages";
 
 export const GenshinSection: VoidComponent = () => {
   const genshin = createGenshinResources();
 
   return (
-    <GameSection
-      sectionId={GameId.GenshinImpact}
-      title={m.game_genshin_name()}
-      badge={<DailyClaimBadge gameId={GameId.GenshinImpact} gameName={m.game_genshin_name()} />}
-    >
+    <DashboardGameSection gameId={GameId.GenshinImpact}>
       <StaminaCard
         gameId={GameId.GenshinImpact}
         iconPath={getResourceIconPath(GenshinResource.Resin)}
@@ -49,6 +43,6 @@ export const GenshinSection: VoidComponent = () => {
         data={genshin.expeditionsCooldown()}
         formattedTime={genshin.expeditionsTime()}
       />
-    </GameSection>
+    </DashboardGameSection>
   );
 };

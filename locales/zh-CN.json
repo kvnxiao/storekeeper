@@ -9,6 +9,15 @@
   "dashboard_no_games": "未配置游戏",
   "dashboard_no_games_hint": "在配置文件中添加游戏账号信息以开始使用。",
 
+  "dashboard_fetch_failed_label": "无法刷新{game}",
+  "dashboard_fetch_temporary": "无法刷新。下次轮询时将重试。",
+  "dashboard_fetch_unexpected": "发生意外错误，无法刷新。",
+  "dashboard_fetch_updated_ago": "{duration}前更新",
+  "dashboard_fetch_updated_just_now": "刚刚更新",
+  "dashboard_fetch_not_updated": "尚未更新",
+  "dashboard_fetch_open_settings": "打开设置",
+  "dashboard_fetch_view_logs": "查看日志",
+
   "stamina_full": "已满！",
   "stamina_full_in": "回满还需",
   "stamina_progress_label": "{name}：{current} / {max}",

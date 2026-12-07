@@ -30,4 +30,17 @@ describe("GameSection", () => {
 
     expect(renderSection().root).toHaveAttribute("data-closed", "");
   });
+
+  it("keeps the alert visible while the section is collapsed", async () => {
+    const view = render(() => (
+      <GameSection sectionId="honkai_star_rail" title="Honkai: Star Rail" alert={<p>Rejected</p>}>
+        <div>Trailblaze Power</div>
+      </GameSection>
+    ));
+
+    await userEvent.setup().click(view.getByRole("button", { name: "Honkai: Star Rail" }));
+
+    expect(view.queryByText("Trailblaze Power")).toBeNull();
+    expect(view.getByText("Rejected")).toBeInTheDocument();
+  });
 });

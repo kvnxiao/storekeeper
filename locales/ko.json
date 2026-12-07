@@ -9,6 +9,15 @@
   "dashboard_no_games": "구성된 게임 없음",
   "dashboard_no_games_hint": "설정 파일에 게임 계정 정보를 추가하여 시작하세요.",
 
+  "dashboard_fetch_failed_label": "{game} 새로고침 실패",
+  "dashboard_fetch_temporary": "새로고침하지 못했습니다. 다음 폴링 때 다시 시도합니다.",
+  "dashboard_fetch_unexpected": "예기치 않은 오류로 새로고침하지 못했습니다.",
+  "dashboard_fetch_updated_ago": "{duration} 전에 업데이트됨",
+  "dashboard_fetch_updated_just_now": "방금 업데이트됨",
+  "dashboard_fetch_not_updated": "아직 업데이트되지 않음",
+  "dashboard_fetch_open_settings": "설정 열기",
+  "dashboard_fetch_view_logs": "로그 보기",
+
   "stamina_full": "가득 참!",
   "stamina_full_in": "완충까지",
   "stamina_progress_label": "{name}: {current} / {max}",
