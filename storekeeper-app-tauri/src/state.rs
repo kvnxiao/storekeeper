@@ -602,14 +602,12 @@ mod tests {
                     + '_,
             >,
         > {
-            let fails = self.fails;
-            Box::pin(async move {
-                if fails {
-                    Err("stub fetch failure".into())
-                } else {
-                    Ok(serde_json::json!({"info": {"is_signed": true}}))
-                }
-            })
+            let result = if self.fails {
+                Err("stub fetch failure".into())
+            } else {
+                Ok(serde_json::json!({"info": {"is_signed": true}}))
+            };
+            Box::pin(std::future::ready(result))
         }
 
         fn claim_daily_reward_json(

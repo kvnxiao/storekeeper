@@ -195,66 +195,66 @@ fn handle_wake_reason(reason: &WakeReason) -> ControlFlow<(), PostWake> {
 /// - Config change notification via `AppState::wake_scheduler()`
 /// - Cancellation token (app shutdown)
 pub(crate) fn start_scheduled_claims(app_handle: AppHandle, cancel_token: CancellationToken) {
-    tauri::async_runtime::spawn(async move {
-        tracing::info!("Starting scheduled daily reward claim task");
+    tauri::async_runtime::spawn(run_scheduler(app_handle, cancel_token));
+}
 
-        let state = app_handle.state::<AppState>();
-        let notify = state.scheduler_notify();
+async fn run_scheduler(app_handle: AppHandle, cancel_token: CancellationToken) {
+    tracing::info!("Starting scheduled daily reward claim task");
 
-        let mut retry_queue = RetryQueue::default();
-        let round = run_startup_claims(&state, &app_handle).await;
-        retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
+    let state = app_handle.state::<AppState>();
+    let notify = state.scheduler_notify();
 
-        loop {
-            let auto_claim_games = state.get_auto_claim_games().await;
-            let daily = calculate_next_claim(&auto_claim_games, &state).await;
+    let mut retry_queue = RetryQueue::default();
+    let round = run_startup_claims(&state, &app_handle).await;
+    retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
 
-            let Some(wake) = select_wake(daily, retry_queue.pending()) else {
-                tracing::debug!("No games need claiming, idle sleeping");
-                match idle_wait(&cancel_token, &notify, &state, &app_handle).await {
-                    ControlFlow::Break(()) => break,
-                    ControlFlow::Continue(round) => {
-                        retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
-                        continue;
-                    }
-                }
-            };
+    loop {
+        let auto_claim_games = state.get_auto_claim_games().await;
+        let daily = calculate_next_claim(&auto_claim_games, &state).await;
 
-            // Clamp to zero for display: a target in the past sleeps for no
-            // time.
-            let until_claim_secs = wake
-                .target
-                .duration_since(Timestamp::now())
-                .as_secs()
-                .max(0);
-
-            tracing::info!(
-                sleep_secs = until_claim_secs,
-                target = %wake.target,
-                games = ?wake.games,
-                kind = ?wake.kind,
-                "Waiting until next scheduled claim time"
-            );
-
-            match handle_wake_reason(&sleep_until(wake.target, &cancel_token, &notify).await) {
+        let Some(wake) = select_wake(daily, retry_queue.pending()) else {
+            tracing::debug!("No games need claiming, idle sleeping");
+            match idle_wait(&cancel_token, &notify, &state, &app_handle).await {
                 ControlFlow::Break(()) => break,
-                ControlFlow::Continue(PostWake::Rerun) => {
-                    tracing::info!(
-                        "Config changed while waiting for claim, re-running startup claims"
-                    );
-                    let round = run_startup_claims(&state, &app_handle).await;
+                ControlFlow::Continue(round) => {
                     retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
-                }
-                ControlFlow::Continue(PostWake::Resume) => {
-                    if wake.kind == WakeKind::Daily {
-                        retry_queue.clear_games(&wake.games);
-                    }
-                    let round = claim_games_and_emit(&state, &app_handle, &wake.games).await;
-                    retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
+                    continue;
                 }
             }
+        };
+
+        // Clamp to zero for display: a target in the past sleeps for no
+        // time.
+        let until_claim_secs = wake
+            .target
+            .duration_since(Timestamp::now())
+            .as_secs()
+            .max(0);
+
+        tracing::info!(
+            sleep_secs = until_claim_secs,
+            target = %wake.target,
+            games = ?wake.games,
+            kind = ?wake.kind,
+            "Waiting until next scheduled claim time"
+        );
+
+        match handle_wake_reason(&sleep_until(wake.target, &cancel_token, &notify).await) {
+            ControlFlow::Break(()) => break,
+            ControlFlow::Continue(PostWake::Rerun) => {
+                tracing::info!("Config changed while waiting for claim, re-running startup claims");
+                let round = run_startup_claims(&state, &app_handle).await;
+                retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
+            }
+            ControlFlow::Continue(PostWake::Resume) => {
+                if wake.kind == WakeKind::Daily {
+                    retry_queue.clear_games(&wake.games);
+                }
+                let round = claim_games_and_emit(&state, &app_handle, &wake.games).await;
+                retry_queue.record(&round.attempted, &round.failed, Timestamp::now());
+            }
         }
-    });
+    }
 }
 
 /// Sleeps idly and processes the resulting wake.

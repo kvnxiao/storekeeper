@@ -8,6 +8,8 @@ mod daily_reward;
 mod ds;
 mod error;
 mod retcode;
+#[cfg(test)]
+mod test_support;
 
 pub use client::HoyolabClient;
 pub use daily_reward::GENSHIN_DAILY_REWARD;

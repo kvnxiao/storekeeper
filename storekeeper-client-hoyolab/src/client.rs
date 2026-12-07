@@ -216,209 +216,13 @@ impl HoyolabClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::ReplySequence;
+    use crate::test_support::TestServer;
+    use crate::test_support::json_response;
+    use crate::test_support::route_by_prefix;
+    use crate::test_support::text_response;
     use reqwest::Method;
-    use std::collections::HashMap;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
-    use tokio::io::AsyncReadExt;
-    use tokio::io::AsyncWriteExt;
-    use tokio::net::TcpListener;
-    use tokio::net::TcpStream;
-    use tokio::sync::Mutex;
-    use tokio::sync::oneshot;
-
-    #[derive(Debug, Clone)]
-    struct TestRequest {
-        method: String,
-        target: String,
-        headers: HashMap<String, String>,
-        body: String,
-    }
-
-    #[derive(Debug, Clone)]
-    struct TestResponse {
-        status: u16,
-        body: String,
-        content_type: &'static str,
-    }
-
-    struct TestServer {
-        base_url: String,
-        requests: Arc<Mutex<Vec<TestRequest>>>,
-        shutdown_tx: Option<oneshot::Sender<()>>,
-    }
-
-    impl TestServer {
-        async fn spawn(handler: Arc<dyn Fn(&TestRequest) -> TestResponse + Send + Sync>) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0")
-                .await
-                .expect("bind test server");
-            let addr = listener.local_addr().expect("get local addr");
-            let requests = Arc::new(Mutex::new(Vec::new()));
-            let requests_clone = Arc::clone(&requests);
-            let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
-
-            tokio::spawn(async move {
-                loop {
-                    tokio::select! {
-                        _ = &mut shutdown_rx => {
-                            break;
-                        }
-                        accepted = listener.accept() => {
-                            let Ok((mut stream, _)) = accepted else {
-                                break;
-                            };
-                            let requests = Arc::clone(&requests_clone);
-                            let handler = Arc::clone(&handler);
-                            tokio::spawn(async move {
-                                if let Some(request) = read_request(&mut stream).await {
-                                    requests.lock().await.push(request.clone());
-                                    let response = handler(&request);
-                                    #[expect(
-                                        clippy::let_underscore_must_use,
-                                        reason = "best-effort response write to a test client that may have disconnected"
-                                    )]
-                                    let _ = write_response(&mut stream, response).await;
-                                }
-                            });
-                        }
-                    }
-                }
-            });
-
-            Self {
-                base_url: format!("http://{addr}"),
-                requests,
-                shutdown_tx: Some(shutdown_tx),
-            }
-        }
-
-        async fn requests(&self) -> Vec<TestRequest> {
-            self.requests.lock().await.clone()
-        }
-    }
-
-    impl Drop for TestServer {
-        fn drop(&mut self) {
-            if let Some(tx) = self.shutdown_tx.take() {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "shutdown receiver may already be gone when the server is dropped"
-                )]
-                let _ = tx.send(());
-            }
-        }
-    }
-
-    async fn read_request(stream: &mut TcpStream) -> Option<TestRequest> {
-        let mut raw = Vec::new();
-        let mut buf = [0_u8; 1024];
-
-        let header_end = loop {
-            let read = stream.read(&mut buf).await.ok()?;
-            if read == 0 {
-                return None;
-            }
-            if let Some(chunk) = buf.get(..read) {
-                raw.extend_from_slice(chunk);
-            }
-            if let Some(pos) = find_header_end(&raw) {
-                break pos;
-            }
-        };
-
-        let head_bytes = raw
-            .get(..header_end)
-            .expect("header_end is a valid offset within raw");
-        let head = String::from_utf8_lossy(head_bytes).to_string();
-        let mut lines = head.split("\r\n");
-        let request_line = lines.next()?.to_string();
-        let mut request_line_parts = request_line.split_whitespace();
-        let method = request_line_parts.next()?.to_string();
-        let target = request_line_parts.next()?.to_string();
-
-        let mut headers = HashMap::new();
-        for line in lines {
-            if line.is_empty() {
-                continue;
-            }
-            if let Some((name, value)) = line.split_once(':') {
-                headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
-            }
-        }
-
-        let content_length = headers
-            .get("content-length")
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(0);
-
-        let mut body = raw
-            .get(header_end + 4..)
-            .expect("header end offset is within raw")
-            .to_vec();
-        while body.len() < content_length {
-            let read = stream.read(&mut buf).await.ok()?;
-            if read == 0 {
-                break;
-            }
-            if let Some(chunk) = buf.get(..read) {
-                body.extend_from_slice(chunk);
-            }
-        }
-
-        let body_len = content_length.min(body.len());
-        let body_bytes = body
-            .get(..body_len)
-            .expect("body_len is within body length");
-        let body = String::from_utf8_lossy(body_bytes).to_string();
-
-        Some(TestRequest {
-            method,
-            target,
-            headers,
-            body,
-        })
-    }
-
-    fn find_header_end(bytes: &[u8]) -> Option<usize> {
-        bytes.windows(4).position(|window| window == b"\r\n\r\n")
-    }
-
-    async fn write_response(stream: &mut TcpStream, response: TestResponse) -> std::io::Result<()> {
-        let reason = match response.status {
-            401 => "Unauthorized",
-            429 => "Too Many Requests",
-            500 => "Internal Server Error",
-            _ => "OK",
-        };
-        let body = response.body;
-        let reply = format!(
-            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            response.status,
-            reason,
-            response.content_type,
-            body.len(),
-            body
-        );
-        stream.write_all(reply.as_bytes()).await
-    }
-
-    fn json_response(status: u16, body: &str) -> TestResponse {
-        TestResponse {
-            status,
-            body: body.to_string(),
-            content_type: "application/json",
-        }
-    }
-
-    fn text_response(status: u16, body: &str) -> TestResponse {
-        TestResponse {
-            status,
-            body: body.to_string(),
-            content_type: "text/plain",
-        }
-    }
 
     #[tokio::test]
     async fn request_with_headers_includes_cookie_ds_extra_headers_and_body() {
@@ -528,15 +332,10 @@ mod tests {
             r#"{"retcode":-1004,"message":"Too many attempts. Please try again later.","data":null}"#,
             r#"{"retcode":-110,"message":"Visits too frequently.","data":null}"#,
         ] {
-            let attempts = AtomicUsize::new(0);
-            let server = TestServer::spawn(Arc::new(move |_| {
-                if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                    json_response(200, body)
-                } else {
-                    json_response(200, r#"{"retcode":0,"message":"OK","data":{"ok":true}}"#)
-                }
-            }))
-            .await;
+            let replies =
+                ReplySequence::new([body, r#"{"retcode":0,"message":"OK","data":{"ok":true}}"#]);
+            let server =
+                TestServer::spawn(Arc::new(move |_| json_response(200, replies.next_body()))).await;
 
             let auth_url = format!("{}/auth", server.base_url);
             let client =
@@ -588,16 +387,13 @@ mod tests {
 
     #[tokio::test]
     async fn check_auth_returns_false_for_not_logged_in() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/auth") {
-                json_response(
-                    200,
-                    r#"{"retcode":-100,"message":"not logged in","data":null}"#,
-                )
-            } else {
-                json_response(200, r#"{"retcode":0,"message":"OK","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[(
+                "/auth",
+                &[r#"{"retcode":-100,"message":"not logged in","data":null}"#],
+            )],
+            &[r#"{"retcode":0,"message":"OK","data":{}}"#],
+        ))
         .await;
 
         let auth_url = format!("{}/auth", server.base_url);
@@ -615,16 +411,13 @@ mod tests {
 
     #[tokio::test]
     async fn check_auth_propagates_unexpected_api_errors() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/auth") {
-                json_response(
-                    200,
-                    r#"{"retcode":-999,"message":"unexpected","data":null}"#,
-                )
-            } else {
-                json_response(200, r#"{"retcode":0,"message":"OK","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[(
+                "/auth",
+                &[r#"{"retcode":-999,"message":"unexpected","data":null}"#],
+            )],
+            &[r#"{"retcode":0,"message":"OK","data":{}}"#],
+        ))
         .await;
 
         let auth_url = format!("{}/auth", server.base_url);

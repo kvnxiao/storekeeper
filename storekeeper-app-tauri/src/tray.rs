@@ -7,6 +7,7 @@ use anyhow::Result;
 use tauri::App;
 use tauri::AppHandle;
 use tauri::Manager;
+use tauri::WebviewWindow;
 use tauri::menu::Menu;
 use tauri::menu::MenuItem;
 use tauri::tray::MouseButton;
@@ -59,71 +60,78 @@ pub(crate) fn setup_tray(app: &App) -> Result<()> {
         .tray_by_id("main")
         .context("tray icon 'main' not found, ensure it's defined in tauri.conf.json")?;
 
-    tray.on_menu_event(|app, event| {
-        match event.id.as_ref() {
-            "refresh" => {
-                let app_handle = app.clone();
-                tauri::async_runtime::spawn(async move {
-                    if let Err(e) = crate::polling::refresh_now(&app_handle).await {
-                        tracing::error!("Refresh failed: {e}");
-                    }
-                });
-            }
-            "open_config" => {
-                if let Err(e) = crate::commands::open_config_folder() {
-                    tracing::error!("Failed to open config folder: {e}");
-                }
-            }
-            "quit" => {
-                tracing::info!("Quit requested from tray menu");
+    tray.on_menu_event(|app, event| handle_menu_event(app, event.id.as_ref()));
+    tray.on_tray_icon_event(|tray, event| handle_tray_icon_event(tray.app_handle(), &event));
 
-                // Background tasks must be cancelled before the exit call.
-                if let Some(cancel_token) = app.try_state::<CancellationToken>() {
-                    cancel_token.cancel();
-                }
+    Ok(())
+}
 
-                app.exit(0);
-            }
-            _ => {}
+fn handle_menu_event(app: &AppHandle, id: &str) {
+    match id {
+        "refresh" => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(e) = crate::polling::refresh_now(&app).await {
+                    tracing::error!("Refresh failed: {e}");
+                }
+            });
         }
-    });
+        "open_config" => {
+            if let Err(e) = crate::commands::open_config_folder() {
+                tracing::error!("Failed to open config folder: {e}");
+            }
+        }
+        "quit" => {
+            tracing::info!("Quit requested from tray menu");
 
-    tray.on_tray_icon_event(|tray, event| match event {
+            // Background tasks must be cancelled before the exit call.
+            if let Some(cancel_token) = app.try_state::<CancellationToken>() {
+                cancel_token.cancel();
+            }
+
+            app.exit(0);
+        }
+        _ => {}
+    }
+}
+
+fn handle_tray_icon_event(app: &AppHandle, event: &TrayIconEvent) {
+    match event {
         TrayIconEvent::Click {
             button: MouseButton::Left,
             button_state: MouseButtonState::Up,
             ..
-        } => {
-            if let Some(window) = tray.app_handle().get_webview_window(MAIN_WINDOW_LABEL) {
-                if window.is_visible().unwrap_or(false) {
-                    if let Err(e) = window.hide() {
-                        tracing::debug!(error = %e, "Failed to hide window");
-                    }
-                } else {
-                    if let Err(e) = window.show() {
-                        tracing::debug!(error = %e, "Failed to show window");
-                    }
-                    if let Err(e) = window.set_focus() {
-                        tracing::debug!(error = %e, "Failed to focus window");
-                    }
-                }
-            }
-        }
+        } => toggle_main_window(app),
         TrayIconEvent::DoubleClick {
             button: MouseButton::Left,
             ..
         } => {
-            if let Some(window) = tray.app_handle().get_webview_window(MAIN_WINDOW_LABEL) {
-                if let Err(e) = window.show() {
-                    tracing::debug!(error = %e, "Failed to show window");
-                }
-                if let Err(e) = window.set_focus() {
-                    tracing::debug!(error = %e, "Failed to focus window");
-                }
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+                show_and_focus(&window);
             }
         }
         _ => {}
-    });
+    }
+}
 
-    Ok(())
+fn toggle_main_window(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) else {
+        return;
+    };
+    if window.is_visible().unwrap_or(false) {
+        if let Err(e) = window.hide() {
+            tracing::debug!(error = %e, "Failed to hide window");
+        }
+    } else {
+        show_and_focus(&window);
+    }
+}
+
+fn show_and_focus(window: &WebviewWindow) {
+    if let Err(e) = window.show() {
+        tracing::debug!(error = %e, "Failed to show window");
+    }
+    if let Err(e) = window.set_focus() {
+        tracing::debug!(error = %e, "Failed to focus window");
+    }
 }

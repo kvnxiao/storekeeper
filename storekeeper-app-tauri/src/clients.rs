@@ -12,8 +12,10 @@ use storekeeper_client_kuro::load_oauth_from_cache;
 use storekeeper_core::AppConfig;
 use storekeeper_core::DynDailyRewardClient;
 use storekeeper_core::DynGameClient;
+use storekeeper_core::KuroSecrets;
 use storekeeper_core::Region;
 use storekeeper_core::SecretsConfig;
+use storekeeper_core::WuwaConfig;
 use storekeeper_game_genshin::GenshinClient;
 use storekeeper_game_hsr::HsrClient;
 use storekeeper_game_wuwa::WuwaClient;
@@ -169,9 +171,24 @@ pub(crate) fn create_registry(config: &AppConfig, secrets: &SecretsConfig) -> Ga
     if let Some(ref wuwa_config) = config.games.wuthering_waves
         && wuwa_config.enabled
     {
-        let oauth_code = secrets
-            .kuro
-            .oauth_code_override()
+        register_wuwa_client(&mut registry, wuwa_config, &secrets.kuro);
+    }
+
+    tracing::info!(
+        client_count = registry.len(),
+        "Game client registry creation complete"
+    );
+
+    registry
+}
+
+fn register_wuwa_client(
+    registry: &mut GameClientRegistry,
+    wuwa_config: &WuwaConfig,
+    kuro: &KuroSecrets,
+) {
+    let oauth_code =
+        kuro.oauth_code_override()
             .map(String::from)
             .or_else(|| match load_oauth_from_cache() {
                 Ok(code) => code,
@@ -181,47 +198,46 @@ pub(crate) fn create_registry(config: &AppConfig, secrets: &SecretsConfig) -> Ga
                 }
             });
 
-        if let Some(oauth_code) = oauth_code {
-            if wuwa_config.uid.is_empty() {
-                tracing::debug!("Wuthering Waves is enabled but has no UID yet");
-            } else {
-                match Region::from_wuwa_uid(&wuwa_config.uid) {
-                    Ok(region) => match WuwaClient::new(&oauth_code, &wuwa_config.uid, region) {
-                        Ok(client) => {
-                            tracing::info!(
-                                uid = %wuwa_config.uid,
-                                region = ?region,
-                                "Wuthering Waves client registered"
-                            );
-                            registry.register(Box::new(client) as Box<dyn DynGameClient>);
-                        }
-                        Err(e) => tracing::error!(
-                            uid = %wuwa_config.uid,
-                            error = %e,
-                            "Failed to create the Wuthering Waves client; the game is not tracked"
-                        ),
-                    },
-                    Err(e) => tracing::error!(
-                        uid = %wuwa_config.uid,
-                        error = %e,
-                        "The UID for Wuthering Waves does not identify a supported server; the game is not tracked"
-                    ),
-                }
-            }
-        } else {
-            tracing::warn!(
-                "Wuthering Waves is enabled but no OAuth code available. \
-                     Set oauth_code in secrets.toml or ensure the Kuro launcher cache exists."
-            );
-        }
+    let Some(oauth_code) = oauth_code else {
+        tracing::warn!(
+            "Wuthering Waves is enabled but no OAuth code available. \
+                 Set oauth_code in secrets.toml or ensure the Kuro launcher cache exists."
+        );
+        return;
+    };
+
+    if wuwa_config.uid.is_empty() {
+        tracing::debug!("Wuthering Waves is enabled but has no UID yet");
+        return;
     }
 
-    tracing::info!(
-        client_count = registry.len(),
-        "Game client registry creation complete"
-    );
+    let region = match Region::from_wuwa_uid(&wuwa_config.uid) {
+        Ok(region) => region,
+        Err(e) => {
+            tracing::error!(
+                uid = %wuwa_config.uid,
+                error = %e,
+                "The UID for Wuthering Waves does not identify a supported server; the game is not tracked"
+            );
+            return;
+        }
+    };
 
-    registry
+    match WuwaClient::new(&oauth_code, &wuwa_config.uid, region) {
+        Ok(client) => {
+            tracing::info!(
+                uid = %wuwa_config.uid,
+                region = ?region,
+                "Wuthering Waves client registered"
+            );
+            registry.register(Box::new(client) as Box<dyn DynGameClient>);
+        }
+        Err(e) => tracing::error!(
+            uid = %wuwa_config.uid,
+            error = %e,
+            "Failed to create the Wuthering Waves client; the game is not tracked"
+        ),
+    }
 }
 
 /// Creates a `DailyRewardRegistry` from configuration and secrets.

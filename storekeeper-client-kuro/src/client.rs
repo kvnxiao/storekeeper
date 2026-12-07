@@ -252,14 +252,14 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
     use tokio::io::AsyncReadExt;
     use tokio::io::AsyncWriteExt;
     use tokio::net::TcpListener;
     use tokio::net::TcpStream;
     use tokio::sync::Mutex;
     use tokio::sync::oneshot;
+
+    type Handler = Arc<dyn Fn(&TestRequest) -> TestResponse + Send + Sync>;
 
     #[derive(Debug, Clone)]
     struct TestRequest {
@@ -281,42 +281,20 @@ mod tests {
     }
 
     impl TestServer {
-        async fn spawn(handler: Arc<dyn Fn(&TestRequest) -> TestResponse + Send + Sync>) -> Self {
+        async fn spawn(handler: Handler) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0")
                 .await
                 .expect("bind test server");
             let addr = listener.local_addr().expect("get local addr");
             let requests = Arc::new(Mutex::new(Vec::new()));
-            let requests_clone = Arc::clone(&requests);
-            let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
+            let (shutdown_tx, shutdown_rx) = oneshot::channel::<()>();
 
-            tokio::spawn(async move {
-                loop {
-                    tokio::select! {
-                        _ = &mut shutdown_rx => {
-                            break;
-                        }
-                        accepted = listener.accept() => {
-                            let Ok((mut stream, _)) = accepted else {
-                                break;
-                            };
-                            let requests = Arc::clone(&requests_clone);
-                            let handler = Arc::clone(&handler);
-                            tokio::spawn(async move {
-                                if let Some(request) = read_request(&mut stream).await {
-                                    requests.lock().await.push(request.clone());
-                                    let response = handler(&request);
-                                    #[expect(
-                                        clippy::let_underscore_must_use,
-                                        reason = "best-effort response write to a test client that may have disconnected"
-                                    )]
-                                    let _ = write_response(&mut stream, response).await;
-                                }
-                            });
-                        }
-                    }
-                }
-            });
+            tokio::spawn(accept_connections(
+                listener,
+                Arc::clone(&requests),
+                handler,
+                shutdown_rx,
+            ));
 
             Self {
                 base_url: format!("http://{addr}"),
@@ -340,6 +318,45 @@ mod tests {
                 let _ = tx.send(());
             }
         }
+    }
+
+    async fn accept_connections(
+        listener: TcpListener,
+        requests: Arc<Mutex<Vec<TestRequest>>>,
+        handler: Handler,
+        mut shutdown_rx: oneshot::Receiver<()>,
+    ) {
+        loop {
+            let accepted = tokio::select! {
+                _ = &mut shutdown_rx => break,
+                accepted = listener.accept() => accepted,
+            };
+            let Ok((stream, _)) = accepted else {
+                break;
+            };
+            tokio::spawn(handle_connection(
+                stream,
+                Arc::clone(&requests),
+                Arc::clone(&handler),
+            ));
+        }
+    }
+
+    async fn handle_connection(
+        mut stream: TcpStream,
+        requests: Arc<Mutex<Vec<TestRequest>>>,
+        handler: Handler,
+    ) {
+        let Some(request) = read_request(&mut stream).await else {
+            return;
+        };
+        requests.lock().await.push(request.clone());
+        let response = handler(&request);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort response write to a test client that may have disconnected"
+        )]
+        let _ = write_response(&mut stream, response).await;
     }
 
     async fn read_request(stream: &mut TcpStream) -> Option<TestRequest> {
@@ -434,18 +451,29 @@ mod tests {
         }
     }
 
+    fn empty_response(status: u16) -> TestResponse {
+        TestResponse {
+            status,
+            body: String::new(),
+        }
+    }
+
+    fn query_role_handler(preflight: TestResponse, post: TestResponse) -> Handler {
+        Arc::new(move |request| {
+            if request.method == "OPTIONS" && request.target.starts_with("/game/queryRole") {
+                preflight.clone()
+            } else {
+                post.clone()
+            }
+        })
+    }
+
     #[tokio::test]
     async fn preflight_failure_returns_a_transport_error() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.method == "OPTIONS" && request.target.starts_with("/game/queryRole") {
-                TestResponse {
-                    status: 500,
-                    body: "{}".to_string(),
-                }
-            } else {
-                ok_json(r#"{"code":0,"message":"ok","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(query_role_handler(
+            empty_response(500),
+            ok_json(r#"{"code":0,"message":"ok","data":{}}"#),
+        ))
         .await;
 
         let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");
@@ -471,16 +499,10 @@ mod tests {
 
     #[tokio::test]
     async fn retry_requested_retries_until_exhausted() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.method == "OPTIONS" {
-                TestResponse {
-                    status: 204,
-                    body: String::new(),
-                }
-            } else {
-                ok_json(r#"{"code":1005,"message":"retry","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(query_role_handler(
+            empty_response(204),
+            ok_json(r#"{"code":1005,"message":"retry","data":{}}"#),
+        ))
         .await;
 
         let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");
@@ -509,16 +531,10 @@ mod tests {
 
     #[tokio::test]
     async fn non_retry_error_does_not_retry() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.method == "OPTIONS" {
-                TestResponse {
-                    status: 204,
-                    body: String::new(),
-                }
-            } else {
-                ok_json(r#"{"code":1234,"message":"hard failure","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(query_role_handler(
+            empty_response(204),
+            ok_json(r#"{"code":1234,"message":"hard failure","data":{}}"#),
+        ))
         .await;
 
         let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");
@@ -541,16 +557,10 @@ mod tests {
 
     #[tokio::test]
     async fn missing_region_data_returns_nested_parse_error() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.method == "OPTIONS" {
-                TestResponse {
-                    status: 204,
-                    body: String::new(),
-                }
-            } else {
-                ok_json(r#"{"code":0,"message":"ok","data":{"other":"{\"x\":1}"}}"#)
-            }
-        }))
+        let server = TestServer::spawn(query_role_handler(
+            empty_response(204),
+            ok_json(r#"{"code":0,"message":"ok","data":{"other":"{\"x\":1}"}}"#),
+        ))
         .await;
 
         let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");
@@ -570,15 +580,27 @@ mod tests {
 
     #[tokio::test]
     async fn request_uses_expected_preflight_headers() {
-        let seen_preflight = Arc::new(AtomicUsize::new(0));
-        let seen_headers = Arc::new(AtomicUsize::new(0));
-        let seen_preflight_clone = Arc::clone(&seen_preflight);
-        let seen_headers_clone = Arc::clone(&seen_headers);
+        let server = TestServer::spawn(query_role_handler(
+            empty_response(204),
+            ok_json(
+                r#"{"code":0,"message":"ok","data":{"prod_gf_us":"{\"Base\":{\"Energy\":120,\"MaxEnergy\":240,\"EnergyRecoverTime\":1893456000000}}"}}"#,
+            ),
+        ))
+        .await;
 
-        let server = TestServer::spawn(Arc::new(move |request| {
-            if request.method == "OPTIONS" {
-                seen_preflight_clone.fetch_add(1, Ordering::SeqCst);
-                if request
+        let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");
+        let result: Result<serde_json::Value> = client.query_role("12345", "prod_gf_us").await;
+        assert!(result.is_ok(), "Expected success, got: {result:?}");
+
+        let requests = server.requests().await;
+        let preflights: Vec<&TestRequest> = requests
+            .iter()
+            .filter(|request| request.method == "OPTIONS")
+            .collect();
+        let browser_preflights = preflights
+            .iter()
+            .filter(|request| {
+                request
                     .headers
                     .get("access-control-request-method")
                     .is_some_and(|v| v == PREFLIGHT_ACCESS_CONTROL_METHOD)
@@ -586,47 +608,21 @@ mod tests {
                         .headers
                         .get("access-control-request-headers")
                         .is_some_and(|v| v == PREFLIGHT_ACCESS_CONTROL_HEADERS)
-                {
-                    seen_headers_clone.fetch_add(1, Ordering::SeqCst);
-                }
-                TestResponse {
-                    status: 204,
-                    body: String::new(),
-                }
-            } else {
-                ok_json(
-                    r#"{"code":0,"message":"ok","data":{"prod_gf_us":"{\"Base\":{\"Energy\":120,\"MaxEnergy\":240,\"EnergyRecoverTime\":1893456000000}}"}}"#,
-                )
-            }
-        }))
-        .await;
-
-        let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");
-        let result: Result<serde_json::Value> = client.query_role("12345", "prod_gf_us").await;
-        assert!(result.is_ok(), "Expected success, got: {result:?}");
+            })
+            .count();
+        assert_eq!(preflights.len(), 1, "Expected a single preflight request");
         assert_eq!(
-            seen_preflight.load(Ordering::SeqCst),
-            1,
-            "Expected a single preflight request"
-        );
-        assert_eq!(
-            seen_headers.load(Ordering::SeqCst),
-            1,
+            browser_preflights, 1,
             "Expected preflight headers to match browser semantics"
         );
     }
+
     #[tokio::test]
     async fn check_auth_propagates_a_transport_failure_rather_than_denying_credentials() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.method == "OPTIONS" {
-                TestResponse {
-                    status: 400,
-                    body: String::new(),
-                }
-            } else {
-                ok_json(r#"{"code":0,"message":"ok","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(query_role_handler(
+            empty_response(400),
+            ok_json(r#"{"code":0,"message":"ok","data":{}}"#),
+        ))
         .await;
 
         let client = KuroClient::with_base_url("oauth", &server.base_url).expect("create client");

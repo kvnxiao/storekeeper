@@ -251,183 +251,17 @@ impl DailyRewardClient for HoyolabDailyRewardClient {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use crate::test_support::Handler;
+    use crate::test_support::ReplySequence;
+    use crate::test_support::TestServer;
+    use crate::test_support::json_response;
+    use crate::test_support::route_by_prefix;
     use std::sync::Arc;
-    use std::sync::atomic::AtomicBool;
-    use std::sync::atomic::AtomicUsize;
-    use std::sync::atomic::Ordering;
-    use tokio::io::AsyncReadExt;
-    use tokio::io::AsyncWriteExt;
-    use tokio::net::TcpListener;
-    use tokio::net::TcpStream;
-    use tokio::sync::Mutex;
-    use tokio::sync::oneshot;
+    use std::sync::Mutex;
 
-    #[derive(Debug, Clone)]
-    struct TestRequest {
-        method: String,
-        target: String,
-    }
-
-    #[derive(Debug, Clone)]
-    struct TestResponse {
-        status: u16,
-        body: String,
-    }
-
-    struct TestServer {
-        base_url: String,
-        requests: Arc<Mutex<Vec<TestRequest>>>,
-        shutdown_tx: Option<oneshot::Sender<()>>,
-    }
-
-    impl TestServer {
-        async fn spawn(handler: Arc<dyn Fn(&TestRequest) -> TestResponse + Send + Sync>) -> Self {
-            let listener = TcpListener::bind("127.0.0.1:0")
-                .await
-                .expect("bind test server");
-            let addr = listener.local_addr().expect("get local addr");
-            let requests = Arc::new(Mutex::new(Vec::new()));
-            let requests_clone = Arc::clone(&requests);
-            let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
-
-            tokio::spawn(async move {
-                loop {
-                    tokio::select! {
-                        _ = &mut shutdown_rx => {
-                            break;
-                        }
-                        accepted = listener.accept() => {
-                            let Ok((mut stream, _)) = accepted else {
-                                break;
-                            };
-                            let requests = Arc::clone(&requests_clone);
-                            let handler = Arc::clone(&handler);
-                            tokio::spawn(async move {
-                                if let Some(request) = read_request(&mut stream).await {
-                                    requests.lock().await.push(request.clone());
-                                    let response = handler(&request);
-                                    #[expect(
-                                        clippy::let_underscore_must_use,
-                                        reason = "best-effort response write to a test client that may have disconnected"
-                                    )]
-                                    let _ = write_response(&mut stream, response).await;
-                                }
-                            });
-                        }
-                    }
-                }
-            });
-
-            Self {
-                base_url: format!("http://{addr}"),
-                requests,
-                shutdown_tx: Some(shutdown_tx),
-            }
-        }
-
-        async fn requests(&self) -> Vec<TestRequest> {
-            self.requests.lock().await.clone()
-        }
-    }
-
-    impl Drop for TestServer {
-        fn drop(&mut self) {
-            if let Some(tx) = self.shutdown_tx.take() {
-                #[expect(
-                    clippy::let_underscore_must_use,
-                    reason = "shutdown receiver may already be gone when the server is dropped"
-                )]
-                let _ = tx.send(());
-            }
-        }
-    }
-
-    async fn read_request(stream: &mut TcpStream) -> Option<TestRequest> {
-        let mut raw = Vec::new();
-        let mut buf = [0_u8; 1024];
-
-        let header_end = loop {
-            let read = stream.read(&mut buf).await.ok()?;
-            if read == 0 {
-                return None;
-            }
-            if let Some(chunk) = buf.get(..read) {
-                raw.extend_from_slice(chunk);
-            }
-            if let Some(pos) = find_header_end(&raw) {
-                break pos;
-            }
-        };
-
-        let head_bytes = raw
-            .get(..header_end)
-            .expect("header_end is a valid offset within raw");
-        let head = String::from_utf8_lossy(head_bytes).to_string();
-        let mut lines = head.split("\r\n");
-        let request_line = lines.next()?.to_string();
-        let mut request_line_parts = request_line.split_whitespace();
-        let method = request_line_parts.next()?.to_string();
-        let target = request_line_parts.next()?.to_string();
-
-        let mut headers = HashMap::new();
-        for line in lines {
-            if line.is_empty() {
-                continue;
-            }
-            if let Some((name, value)) = line.split_once(':') {
-                headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
-            }
-        }
-
-        let content_length = headers
-            .get("content-length")
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(0);
-
-        let mut body = raw
-            .get(header_end + 4..)
-            .expect("header end offset is within raw")
-            .to_vec();
-        while body.len() < content_length {
-            let read = stream.read(&mut buf).await.ok()?;
-            if read == 0 {
-                break;
-            }
-            if let Some(chunk) = buf.get(..read) {
-                body.extend_from_slice(chunk);
-            }
-        }
-
-        Some(TestRequest { method, target })
-    }
-
-    fn find_header_end(bytes: &[u8]) -> Option<usize> {
-        bytes.windows(4).position(|window| window == b"\r\n\r\n")
-    }
-
-    async fn write_response(stream: &mut TcpStream, response: TestResponse) -> std::io::Result<()> {
-        let reason = match response.status {
-            500 => "Internal Server Error",
-            _ => "OK",
-        };
-        let body = response.body;
-        let reply = format!(
-            "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-            response.status,
-            reason,
-            body.len(),
-            body
-        );
-        stream.write_all(reply.as_bytes()).await
-    }
-
-    fn ok(body: &str) -> TestResponse {
-        TestResponse {
-            status: 200,
-            body: body.to_string(),
-        }
-    }
+    const INFO_PATH: &str = "/event/luna/test/info";
+    const HOME_PATH: &str = "/event/luna/test/home";
+    const SIGN_PATH: &str = "/event/luna/test/sign";
 
     fn leak_string(value: String) -> &'static str {
         Box::leak(value.into_boxed_str())
@@ -442,29 +276,35 @@ mod tests {
         }))
     }
 
-    /// Switch `/info` to signed after the POST so the successful path returns
-    /// the first award.
-    fn sign_flow_handler(
-        awards: &'static str,
-        sign_body: &'static str,
-    ) -> Arc<dyn Fn(&TestRequest) -> TestResponse + Send + Sync> {
-        let signed = AtomicBool::new(false);
+    /// Switch `/info` to signed once a sign POST arrives so the successful path
+    /// returns the first award. Sign POSTs receive `sign_bodies` in order.
+    fn sign_flow_handler(awards: &'static str, sign_bodies: &'static [&'static str]) -> Handler {
+        let signed_info =
+            r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#;
+        let info_body = Mutex::new(
+            r#"{"retcode":0,"message":"OK","data":{"is_sign":false,"total_sign_day":0}}"#,
+        );
+        let sign_replies = ReplySequence::new(sign_bodies);
         Arc::new(move |request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                if signed.load(Ordering::SeqCst) {
-                    ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#)
-                } else {
-                    ok(
-                        r#"{"retcode":0,"message":"OK","data":{"is_sign":false,"total_sign_day":0}}"#,
-                    )
-                }
-            } else if request.target.starts_with("/event/luna/test/home") {
-                ok(awards)
+            if request.target.starts_with(INFO_PATH) {
+                json_response(200, *info_body.lock().expect("lock the info body"))
+            } else if request.target.starts_with(HOME_PATH) {
+                json_response(200, awards)
             } else {
-                signed.store(true, Ordering::SeqCst);
-                ok(sign_body)
+                *info_body.lock().expect("lock the info body") = signed_info;
+                json_response(200, sign_replies.next_body())
             }
         })
+    }
+
+    fn endpoint_name(target: &str) -> &'static str {
+        if target.starts_with(INFO_PATH) {
+            "info"
+        } else if target.starts_with(HOME_PATH) {
+            "home"
+        } else {
+            "other"
+        }
     }
 
     fn test_client(
@@ -479,17 +319,21 @@ mod tests {
 
     #[tokio::test]
     async fn reward_status_handles_signed_day_zero_with_first_reward() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":0}}"#)
-            } else if request.target.starts_with("/event/luna/test/home") {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"A","cnt":1,"icon":"a.png"},{"name":"B","cnt":2,"icon":"b.png"}]}}"#,
-                )
-            } else {
-                ok(r#"{"retcode":0,"message":"OK","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[
+                (
+                    INFO_PATH,
+                    &[r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":0}}"#],
+                ),
+                (
+                    HOME_PATH,
+                    &[
+                        r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"A","cnt":1,"icon":"a.png"},{"name":"B","cnt":2,"icon":"b.png"}]}}"#,
+                    ],
+                ),
+            ],
+            &[r#"{"retcode":0,"message":"OK","data":{}}"#],
+        ))
         .await;
 
         let config = test_config(&server.base_url);
@@ -513,17 +357,21 @@ mod tests {
 
     #[tokio::test]
     async fn claim_daily_reward_already_claimed_skips_sign_endpoint() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#)
-            } else if request.target.starts_with("/event/luna/test/home") {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Primogems","cnt":60,"icon":"primogem.png"}]}}"#,
-                )
-            } else {
-                ok(r#"{"retcode":0,"message":"OK","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[
+                (
+                    INFO_PATH,
+                    &[r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#],
+                ),
+                (
+                    HOME_PATH,
+                    &[
+                        r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Primogems","cnt":60,"icon":"primogem.png"}]}}"#,
+                    ],
+                ),
+            ],
+            &[r#"{"retcode":0,"message":"OK","data":{}}"#],
+        ))
         .await;
 
         let config = test_config(&server.base_url);
@@ -546,9 +394,7 @@ mod tests {
         let requests = server.requests().await;
         let sign_calls = requests
             .iter()
-            .filter(|request| {
-                request.method == "POST" && request.target.starts_with("/event/luna/test/sign")
-            })
+            .filter(|request| request.method == "POST" && request.target.starts_with(SIGN_PATH))
             .count();
         assert_eq!(sign_calls, 0, "sign endpoint should not be called");
     }
@@ -557,7 +403,7 @@ mod tests {
     async fn claim_daily_reward_reports_missing_reward_details() {
         let server = TestServer::spawn(sign_flow_handler(
             r#"{"retcode":0,"message":"OK","data":{"awards":[]}}"#,
-            r#"{"retcode":0,"message":"OK","data":{}}"#,
+            &[r#"{"retcode":0,"message":"OK","data":{}}"#],
         ))
         .await;
 
@@ -580,28 +426,30 @@ mod tests {
         let requests = server.requests().await;
         let sign_calls = requests
             .iter()
-            .filter(|request| {
-                request.method == "POST" && request.target.starts_with("/event/luna/test/sign")
-            })
+            .filter(|request| request.method == "POST" && request.target.starts_with(SIGN_PATH))
             .count();
         assert_eq!(sign_calls, 1, "sign endpoint should be called exactly once");
     }
 
     #[tokio::test]
     async fn claim_daily_reward_rejects_sign_that_never_registers() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":false,"total_sign_day":0}}"#)
-            } else if request.target.starts_with("/event/luna/test/home") {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"},{"name":"Day2","cnt":1,"icon":"2.png"}]}}"#,
-                )
-            } else {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"risk_code":5001,"gt":"gt-token","challenge":"challenge-token"}}"#,
-                )
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[
+                (
+                    INFO_PATH,
+                    &[r#"{"retcode":0,"message":"OK","data":{"is_sign":false,"total_sign_day":0}}"#],
+                ),
+                (
+                    HOME_PATH,
+                    &[
+                        r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"},{"name":"Day2","cnt":1,"icon":"2.png"}]}}"#,
+                    ],
+                ),
+            ],
+            &[
+                r#"{"retcode":0,"message":"OK","data":{"risk_code":5001,"gt":"gt-token","challenge":"challenge-token"}}"#,
+            ],
+        ))
         .await;
 
         let config = test_config(&server.base_url);
@@ -626,7 +474,7 @@ mod tests {
     async fn claim_daily_reward_succeeds_once_the_sign_registers() {
         let server = TestServer::spawn(sign_flow_handler(
             r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"},{"name":"Day2","cnt":1,"icon":"2.png"}]}}"#,
-            r#"{"retcode":0,"message":"OK","data":{"code":"ok"}}"#,
+            &[r#"{"retcode":0,"message":"OK","data":{"code":"ok"}}"#],
         ))
         .await;
 
@@ -649,7 +497,7 @@ mod tests {
     async fn claim_daily_reward_maps_already_signed_retcode_to_already_claimed() {
         let server = TestServer::spawn(sign_flow_handler(
             r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"}]}}"#,
-            r#"{"retcode":-5003,"message":"Already signed in today","data":null}"#,
+            &[r#"{"retcode":-5003,"message":"Already signed in today","data":null}"#],
         ))
         .await;
 
@@ -666,34 +514,15 @@ mod tests {
 
     #[tokio::test]
     async fn a_sign_throttled_after_it_registered_resolves_to_already_claimed() {
-        let signed = AtomicBool::new(false);
-        let sign_attempts = AtomicUsize::new(0);
-        let server = TestServer::spawn(Arc::new(move |request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                if signed.load(Ordering::SeqCst) {
-                    ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#)
-                } else {
-                    ok(
-                        r#"{"retcode":0,"message":"OK","data":{"is_sign":false,"total_sign_day":0}}"#,
-                    )
-                }
-            } else if request.target.starts_with("/event/luna/test/home") {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"}]}}"#,
-                )
-            } else {
-                // The first sign registers, then reports a throttle. The retry
-                // sees the day already signed.
-                signed.store(true, Ordering::SeqCst);
-                if sign_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ok(
-                        r#"{"retcode":-110,"message":"Visits too frequently.","data":null}"#,
-                    )
-                } else {
-                    ok(r#"{"retcode":-5003,"message":"Already signed in today","data":null}"#)
-                }
-            }
-        }))
+        // The first sign registers, then reports a throttle. The retry sees the
+        // day already signed.
+        let server = TestServer::spawn(sign_flow_handler(
+            r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"}]}}"#,
+            &[
+                r#"{"retcode":-110,"message":"Visits too frequently.","data":null}"#,
+                r#"{"retcode":-5003,"message":"Already signed in today","data":null}"#,
+            ],
+        ))
         .await;
 
         let config = test_config(&server.base_url);
@@ -709,17 +538,21 @@ mod tests {
 
     #[tokio::test]
     async fn reward_status_selects_signed_day_reward_by_index() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":2}}"#)
-            } else if request.target.starts_with("/event/luna/test/home") {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"},{"name":"Day2","cnt":1,"icon":"2.png"},{"name":"Day3","cnt":1,"icon":"3.png"}]}}"#,
-                )
-            } else {
-                ok(r#"{"retcode":0,"message":"OK","data":{}}"#)
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[
+                (
+                    INFO_PATH,
+                    &[r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":2}}"#],
+                ),
+                (
+                    HOME_PATH,
+                    &[
+                        r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"},{"name":"Day2","cnt":1,"icon":"2.png"},{"name":"Day3","cnt":1,"icon":"3.png"}]}}"#,
+                    ],
+                ),
+            ],
+            &[r#"{"retcode":0,"message":"OK","data":{}}"#],
+        ))
         .await;
 
         let config = test_config(&server.base_url);
@@ -741,13 +574,13 @@ mod tests {
 
     #[tokio::test]
     async fn reward_status_reads_info_before_home() {
-        let server = TestServer::spawn(Arc::new(|request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#)
-            } else {
-                ok(r#"{"retcode":0,"message":"OK","data":{"awards":[]}}"#)
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[(
+                INFO_PATH,
+                &[r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#],
+            )],
+            &[r#"{"retcode":0,"message":"OK","data":{"awards":[]}}"#],
+        ))
         .await;
 
         let config = test_config(&server.base_url);
@@ -761,15 +594,7 @@ mod tests {
             .requests()
             .await
             .iter()
-            .map(|request| {
-                if request.target.starts_with("/event/luna/test/info") {
-                    "info"
-                } else if request.target.starts_with("/event/luna/test/home") {
-                    "home"
-                } else {
-                    "other"
-                }
-            })
+            .map(|request| endpoint_name(&request.target))
             .collect();
 
         assert_eq!(
@@ -781,22 +606,18 @@ mod tests {
 
     #[tokio::test]
     async fn rate_limited_info_retries_and_resolves_status() {
-        let info_attempts = AtomicUsize::new(0);
-        let server = TestServer::spawn(Arc::new(move |request| {
-            if request.target.starts_with("/event/luna/test/info") {
-                if info_attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-                    ok(
-                        r#"{"retcode":-1004,"message":"Too many attempts. Please try again later.","data":null}"#,
-                    )
-                } else {
-                    ok(r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#)
-                }
-            } else {
-                ok(
-                    r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"}]}}"#,
-                )
-            }
-        }))
+        let server = TestServer::spawn(route_by_prefix(
+            &[(
+                INFO_PATH,
+                &[
+                    r#"{"retcode":-1004,"message":"Too many attempts. Please try again later.","data":null}"#,
+                    r#"{"retcode":0,"message":"OK","data":{"is_sign":true,"total_sign_day":1}}"#,
+                ],
+            )],
+            &[
+                r#"{"retcode":0,"message":"OK","data":{"awards":[{"name":"Day1","cnt":1,"icon":"1.png"}]}}"#,
+            ],
+        ))
         .await;
 
         let config = test_config(&server.base_url);

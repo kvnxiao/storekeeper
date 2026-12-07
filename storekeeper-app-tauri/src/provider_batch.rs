@@ -123,13 +123,12 @@ mod tests {
 
     impl MockClient for TestClient {
         fn do_work(&self) -> BoxFuture<'_, Result<serde_json::Value, BoxError>> {
-            Box::pin(async {
-                if self.should_fail {
-                    Err("test error".into())
-                } else {
-                    Ok(serde_json::json!({"game": self.id.as_str()}))
-                }
-            })
+            let result = if self.should_fail {
+                Err("test error".into())
+            } else {
+                Ok(serde_json::json!({"game": self.id.as_str()}))
+            };
+            Box::pin(std::future::ready(result))
         }
     }
 
@@ -148,13 +147,28 @@ mod tests {
             .collect()
     }
 
+    async fn do_work_by_provider(
+        clients: &HashMap<GameId, Box<dyn MockClient>>,
+    ) -> HashMap<GameId, serde_json::Value> {
+        batch_by_provider(clients, None, |id, c| {
+            Box::pin(async move { (id, c.do_work().await) })
+        })
+        .await
+    }
+
+    async fn count_and_work(
+        counter: &AtomicU32,
+        id: GameId,
+        client: &dyn MockClient,
+    ) -> OperationResult {
+        counter.fetch_add(1, Ordering::Relaxed);
+        (id, client.do_work().await)
+    }
+
     #[tokio::test(start_paused = true)]
     async fn empty_clients() {
         let clients: HashMap<GameId, Box<dyn MockClient>> = HashMap::new();
-        let result = batch_by_provider(&clients, None, |id, c| {
-            Box::pin(async move { (id, c.do_work().await) })
-        })
-        .await;
+        let result = do_work_by_provider(&clients).await;
         assert!(result.is_empty());
     }
 
@@ -165,10 +179,7 @@ mod tests {
             (GameId::HonkaiStarRail, false),
             (GameId::WutheringWaves, false),
         ]);
-        let result = batch_by_provider(&clients, None, |id, c| {
-            Box::pin(async move { (id, c.do_work().await) })
-        })
-        .await;
+        let result = do_work_by_provider(&clients).await;
         assert_eq!(result.len(), 3);
     }
 
@@ -178,10 +189,7 @@ mod tests {
             (GameId::GenshinImpact, false),
             (GameId::HonkaiStarRail, true),
         ]);
-        let result = batch_by_provider(&clients, None, |id, c| {
-            Box::pin(async move { (id, c.do_work().await) })
-        })
-        .await;
+        let result = do_work_by_provider(&clients).await;
         assert_eq!(result.len(), 1);
         assert!(result.contains_key(&GameId::GenshinImpact));
     }
@@ -191,11 +199,7 @@ mod tests {
         let clients = make_clients(&[(GameId::GenshinImpact, false)]);
         let counter = AtomicU32::new(0);
         let result = batch_by_provider(&clients, None, |id, c| {
-            let counter = &counter;
-            Box::pin(async move {
-                counter.fetch_add(1, Ordering::Relaxed);
-                (id, c.do_work().await)
-            })
+            Box::pin(count_and_work(&counter, id, c))
         })
         .await;
         assert_eq!(result.len(), 1);
