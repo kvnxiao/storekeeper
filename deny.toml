@@ -12,6 +12,7 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+unmaintained = "all"
 # Each ignored advisory is `unmaintained` on a transitive crate that no
 # first-party dependency selects. A vulnerability advisory is never ignored
 # here.
@@ -34,7 +35,6 @@ allow = [
     "0BSD",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
-    "BSD-2-Clause",
     "BSD-3-Clause",
     "CC0-1.0",
     "ISC",
