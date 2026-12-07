@@ -8,7 +8,7 @@ Install the following tools:
 
 | Tool | Version | Purpose |
 |------|---------|---------|
-| [Rust](https://rustup.rs/) | 1.95+ (2024 edition) | Backend compilation |
+| [Rust](https://rustup.rs/) | 1.95+ (2024 edition) | Backend compilation; `rust-toolchain.toml` selects the stable channel |
 | Rust nightly toolchain | Latest | `cargo +nightly fmt` (formatting only) |
 | [fnm](https://github.com/Schniz/fnm) | Latest | Node.js version management |
 | [pnpm](https://pnpm.io/) | See `frontend/package.json` `packageManager` | Frontend package manager |
@@ -16,6 +16,8 @@ Install the following tools:
 | [just](https://github.com/casey/just) | Latest | Command runner |
 | [tauri-cli](https://v2.tauri.app/reference/cli/) | v2 | Desktop app bundling |
 | [Platform deps](https://v2.tauri.app/start/prerequisites/) | n/a | OS-specific build tools |
+
+[DEVELOPMENT.md](../../DEVELOPMENT.md#prerequisites) lists the `rustup` commands that install both Rust toolchains and the editor setting that formats with nightly rustfmt.
 
 ## Clone and Install
 
@@ -50,7 +52,7 @@ Edit these files to enable games and add credentials, or use the in-app settings
 just dev      # Start Tauri dev server (backend + frontend hot reload)
 ```
 
-This compiles the Rust backend and starts the Vite dev server for the frontend. Changes to either side trigger hot reload.
+This compiles the Rust backend and starts the Vite dev server for the frontend. Frontend changes reload in the running window; Rust changes rebuild and restart the app.
 
 ## Common Commands
 
@@ -60,6 +62,7 @@ just fix       # Auto-fix lint issues + format (Rust)
 just lint-web  # Run format, lint + type checks (frontend, via Vite+)
 just fix-web   # Auto-fix lint + format (frontend, via Vite+)
 just test      # Run Rust tests
+just doc       # Build Rust docs, failing on rustdoc warnings
 just test-web  # Run frontend tests
 just bundle    # Create release build
 ```
@@ -72,8 +75,8 @@ A Rust workspace of nine crates plus a SolidJS frontend. See [02-directory-struc
 
 ## Coding Standards
 
-Before touching code, read the matching skill from `.agents/skills/` or
-`.claude/skills/`:
+Before touching code, read the matching skill (a `SKILL.md` rules document and
+its references) from `.agents/skills/` or `.claude/skills/`:
 
 - [Rust rules](../../.claude/skills/rust-rules/) for linting, error handling, testing, performance
 - [SolidJS rules](../../.claude/skills/solidjs-rules/) for components, state architecture, data fetching, i18n

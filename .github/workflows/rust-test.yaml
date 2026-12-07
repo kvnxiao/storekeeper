@@ -38,6 +38,7 @@ jobs:
           patterns: |
             \.rs$
             (^|/)Cargo\.(toml|lock)$
+            ^rust-toolchain\.toml$
             ^justfile$
             ^\.github/workflows/rust-test\.yaml$
             ^\.github/actions/detect-changes/action\.yml$

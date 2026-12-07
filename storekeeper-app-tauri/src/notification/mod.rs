@@ -21,7 +21,7 @@ use storekeeper_core::ResourceNotificationConfig;
 use tauri::AppHandle;
 use tauri::Manager;
 use tokio_util::sync::CancellationToken;
-pub use tracker::NotificationTracker;
+pub(crate) use tracker::NotificationTracker;
 use tracker::NotifyAction;
 
 /// Resolves a resource JSON object into its notification config and extracted
@@ -48,7 +48,7 @@ fn resolve_notifiable_resource<'a>(
 ///
 /// Runs every 60 seconds, checking cached resources against per-game
 /// notification thresholds. Does not make API calls - reads state only.
-pub fn start_notification_checker(app_handle: AppHandle, cancel_token: CancellationToken) {
+pub(crate) fn start_notification_checker(app_handle: AppHandle, cancel_token: CancellationToken) {
     tauri::async_runtime::spawn(async move {
         tracing::info!("Starting notification checker task");
 

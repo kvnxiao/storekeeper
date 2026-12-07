@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 ///
 /// Returns an error if the menu items or menu cannot be created,
 /// or if the tray icon is not found.
-pub fn build_tray_menu(app: &AppHandle) -> Result<()> {
+pub(crate) fn build_tray_menu(app: &AppHandle) -> Result<()> {
     let refresh_label = i18n::t("tray_refresh_now");
     let open_config_label = i18n::t("tray_open_config_folder");
     let quit_label = i18n::t("tray_quit");
@@ -52,7 +52,7 @@ pub fn build_tray_menu(app: &AppHandle) -> Result<()> {
 /// # Errors
 ///
 /// Returns an error if the tray icon or menu cannot be created.
-pub fn setup_tray(app: &App) -> Result<()> {
+pub(crate) fn setup_tray(app: &App) -> Result<()> {
     build_tray_menu(app.handle())?;
 
     let tray = app

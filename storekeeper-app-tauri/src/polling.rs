@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 /// A refresh was already in progress when the request arrived.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RefreshInProgress;
+pub(crate) struct RefreshInProgress;
 
 impl std::fmt::Display for RefreshInProgress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -51,7 +51,7 @@ fn try_acquire_refresh(state: &AppState) -> Option<RefreshGuard<'_>> {
 ///
 /// This spawns a tokio task that periodically fetches resources from all
 /// configured game APIs and emits update events to the frontend.
-pub fn start_polling(app_handle: AppHandle, cancel_token: CancellationToken) {
+pub(crate) fn start_polling(app_handle: AppHandle, cancel_token: CancellationToken) {
     tauri::async_runtime::spawn(async move {
         let poll_interval_secs = app_handle.state::<AppState>().subscribe_poll_interval();
         let initial_secs = *poll_interval_secs.borrow();
@@ -169,7 +169,7 @@ async fn do_refresh(app_handle: &AppHandle) -> AllResources {
 /// Manually triggers a resource refresh.
 ///
 /// This is called by the refresh command and tray menu action.
-pub async fn refresh_now(app_handle: &AppHandle) -> Result<AllResources, RefreshInProgress> {
+pub(crate) async fn refresh_now(app_handle: &AppHandle) -> Result<AllResources, RefreshInProgress> {
     tracing::info!("Manual refresh requested");
     let state = app_handle.state::<AppState>();
 
@@ -197,7 +197,7 @@ pub async fn refresh_now(app_handle: &AppHandle) -> Result<AllResources, Refresh
 /// Merges the fetched results into the existing cached state rather than
 /// replacing it entirely. This is used by the config reload path to only
 /// fetch games whose configuration actually changed.
-pub async fn refresh_games(
+pub(crate) async fn refresh_games(
     app_handle: &AppHandle,
     game_ids: &HashSet<GameId>,
 ) -> Result<AllResources, RefreshInProgress> {

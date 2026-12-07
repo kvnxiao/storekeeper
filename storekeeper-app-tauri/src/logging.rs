@@ -36,7 +36,7 @@ const TAIL_READ_BYTES: u64 = 1 << 20;
 /// Swap the global log filter while the application runs.
 ///
 /// A `RUST_LOG` value set at startup keeps precedence for the process lifetime.
-pub struct LogFilter {
+pub(crate) struct LogFilter {
     handle: reload::Handle<EnvFilter, Registry>,
     env_override: bool,
 }
@@ -46,7 +46,7 @@ impl LogFilter {
     ///
     /// Keep the current filter when `RUST_LOG` holds precedence or `level`
     /// contains no valid directive.
-    pub fn set_level(&self, level: &str) {
+    pub(crate) fn set_level(&self, level: &str) {
         if self.env_override {
             tracing::debug!(
                 level = level,
@@ -76,7 +76,7 @@ impl LogFilter {
 ///
 /// Returns an error if the OS config directory cannot be resolved or is not
 /// valid UTF-8.
-pub fn log_dir() -> Result<Utf8PathBuf> {
+pub(crate) fn log_dir() -> Result<Utf8PathBuf> {
     Ok(AppConfig::config_dir()?.join(LOG_DIR_NAME))
 }
 
@@ -91,7 +91,7 @@ pub fn log_dir() -> Result<Utf8PathBuf> {
 ///
 /// Panics if a global tracing subscriber is already installed.
 #[must_use]
-pub fn init() -> LogFilter {
+pub(crate) fn init() -> LogFilter {
     let env_directives = std::env::var(EnvFilter::DEFAULT_ENV)
         .ok()
         .filter(|directives| !directives.trim().is_empty());
@@ -180,7 +180,7 @@ fn newest_log_file(dir: &Utf8Path) -> Result<Option<Utf8PathBuf>> {
 /// # Errors
 ///
 /// Returns an error if the log directory or the file cannot be read.
-pub fn read_tail(lines: usize) -> Result<Vec<String>> {
+pub(crate) fn read_tail(lines: usize) -> Result<Vec<String>> {
     read_tail_from(&log_dir()?, TAIL_READ_BYTES, lines)
 }
 
@@ -188,7 +188,7 @@ pub fn read_tail(lines: usize) -> Result<Vec<String>> {
 ///
 /// Consecutive identical messages collapse to one, so an
 /// `#[error(transparent)]` wrapper does not repeat its source.
-pub fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+pub(crate) fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
     let mut rendered = String::new();
     let mut previous = String::new();
     let mut cause = Some(error);

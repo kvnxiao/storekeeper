@@ -14,7 +14,7 @@ use jiff::ZonedDateTime;
 /// (e.g. "3:45 PM"). When on a different day, shows weekday + time
 /// (e.g. "Mon 3:45 PM" / "月 15:45") using ICU4X locale-aware formatting.
 #[must_use]
-pub fn format_time(completion: &ZonedDateTime, now: &ZonedDateTime) -> String {
+pub(crate) fn format_time(completion: &ZonedDateTime, now: &ZonedDateTime) -> String {
     let is_today = completion.date() == now.date();
 
     if is_today {
@@ -87,7 +87,7 @@ fn format_weekday_time(dt: &ZonedDateTime) -> String {
     clippy::cast_sign_loss,
     reason = "value is clamped to >= 0 via max(0) before the cast"
 )]
-pub fn format_duration(total_minutes: i64) -> String {
+pub(crate) fn format_duration(total_minutes: i64) -> String {
     let clamped = total_minutes.max(0) as u64;
     let days = clamped / 1440;
     let hours = (clamped % 1440) / 60;

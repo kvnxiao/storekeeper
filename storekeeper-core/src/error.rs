@@ -29,7 +29,7 @@ pub enum Error {
 
     /// Validation error for configuration or input.
     #[error("Validation error: {field} {constraint}")]
-    ValidationError {
+    Validation {
         /// The field that failed validation.
         field: String,
         /// The constraint that was violated.

@@ -39,7 +39,7 @@ impl GameId {
     ///
     /// This is used to group games by provider for rate limit management.
     #[must_use]
-    pub const fn api_provider(&self) -> ApiProvider {
+    pub const fn api_provider(self) -> ApiProvider {
         match self {
             Self::GenshinImpact | Self::HonkaiStarRail | Self::ZenlessZoneZero => {
                 ApiProvider::HoYoLab
@@ -52,7 +52,7 @@ impl GameId {
     ///
     /// This matches the serialized form of the enum variant.
     #[must_use]
-    pub const fn as_str(&self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::GenshinImpact => "GENSHIN_IMPACT",
             Self::HonkaiStarRail => "HONKAI_STAR_RAIL",
@@ -63,7 +63,7 @@ impl GameId {
 
     /// Returns a short identifier for this game, used in i18n key lookup.
     #[must_use]
-    pub const fn short_id(&self) -> &'static str {
+    pub const fn short_id(self) -> &'static str {
         match self {
             Self::GenshinImpact => "genshin",
             Self::HonkaiStarRail => "hsr",
@@ -77,7 +77,7 @@ impl GameId {
     /// For internal logging only - user-facing strings should use i18n
     /// via `i18n::t("game.<short_id>.name")` instead.
     #[must_use]
-    pub const fn display_name(&self) -> &'static str {
+    pub const fn display_name(self) -> &'static str {
         match self {
             Self::GenshinImpact => "Genshin Impact",
             Self::HonkaiStarRail => "Honkai: Star Rail",

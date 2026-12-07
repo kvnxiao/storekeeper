@@ -46,7 +46,7 @@ struct DailyNoteResponse {
 
 /// Status of an expedition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub enum ExpeditionStatus {
+pub(crate) enum ExpeditionStatus {
     /// Expedition is still in progress.
     Ongoing,
     /// Expedition has finished and can be collected.

@@ -1,27 +1,53 @@
+clippy_scope := "--workspace --all-targets --all-features --locked"
+
 # List all available recipes (default when running `just` with no arguments).
 default:
     @just --list
 
+fmt:
+    cargo +nightly fmt --all
+
 lint: lint-clippy lint-fmt
 
 lint-clippy:
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo +stable clippy {{clippy_scope}} -- -D warnings
 
 lint-fmt:
     cargo +nightly fmt --all --check
 
 fix:
-    cargo clippy --workspace --all-targets --all-features --fix --allow-dirty
-    cargo +nightly fmt --all
+    cargo +stable clippy --fix {{clippy_scope}} --allow-dirty
+    just fmt
+    just lint
 
 dev:
     cargo tauri dev
 
 test:
-    cargo test --workspace
+    cargo +stable test --workspace --all-features --locked
+
+doc:
+    RUSTDOCFLAGS="${RUSTDOCFLAGS:-} -D warnings" cargo +stable doc --workspace --all-features --no-deps --locked
 
 audit:
-    cargo deny check advisories bans licenses sources
+    cargo +stable deny check advisories bans licenses sources
+
+check: lint test doc audit
+
+[positional-arguments]
+check-msrv package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    metadata=$(cargo +stable metadata --no-deps --format-version 1 --locked)
+    msrv=$(jq -er --arg name "$1" '
+        .workspace_members as $members
+        | .packages[]
+        | select(.id as $id | $members | index($id))
+        | select(.name == $name)
+        | .rust_version // error("selected package must declare rust-version")
+    ' <<< "$metadata")
+    rustup toolchain install "$msrv" --profile minimal
+    cargo +"$msrv" check --package "$1" --all-targets --all-features --locked
 
 bundle:
     cargo tauri build

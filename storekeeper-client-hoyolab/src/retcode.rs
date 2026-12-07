@@ -5,7 +5,7 @@
 
 /// How a caller should treat a HoYoLab retcode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RetcodeKind {
+pub(crate) enum RetcodeKind {
     /// Temporary throttle; retry with backoff.
     Cooldown,
     /// Throttle bounded by a quota rather than by time; retrying cannot clear
@@ -30,7 +30,7 @@ pub enum RetcodeKind {
 
 /// A recognized retcode with its handling class and canonical meaning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Retcode {
+pub(crate) struct Retcode {
     /// The value the API returns in the `retcode` field.
     pub code: i32,
     /// How a caller should treat the code.
@@ -223,19 +223,19 @@ const RETCODES: &[Retcode] = &[
 
 /// Looks up a retcode, returning `None` when the catalogue does not list it.
 #[must_use]
-pub fn lookup(code: i32) -> Option<&'static Retcode> {
+pub(crate) fn lookup(code: i32) -> Option<&'static Retcode> {
     RETCODES.iter().find(|retcode| retcode.code == code)
 }
 
 /// Returns whether the catalogue classifies `code` as `kind`.
 #[must_use]
-pub fn has_kind(code: i32, kind: RetcodeKind) -> bool {
+pub(crate) fn has_kind(code: i32, kind: RetcodeKind) -> bool {
     lookup(code).is_some_and(|retcode| retcode.kind == kind)
 }
 
 /// Returns whether a retcode is classified as a temporary throttle.
 #[must_use]
-pub fn is_transient_throttle(code: i32) -> bool {
+pub(crate) fn is_transient_throttle(code: i32) -> bool {
     has_kind(code, RetcodeKind::Cooldown)
 }
 

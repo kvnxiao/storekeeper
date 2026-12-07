@@ -39,6 +39,7 @@ jobs:
             (^|/)Cargo\.(toml|lock)$
             ^clippy\.toml$
             ^\.rustfmt\.toml$
+            ^rust-toolchain\.toml$
             ^justfile$
             ^\.github/workflows/rust-lint\.yaml$
             ^\.github/actions/detect-changes/action\.yml$
@@ -64,8 +65,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           components: clippy, rustfmt
-          # Comma-separated; the action makes the LAST entry the default
-          # toolchain. Keep stable last so bare `cargo clippy` runs on stable.
+          # The just recipes select `+stable` or `+nightly` explicitly.
           # `just lint-fmt` needs nightly and runs on ubuntu only.
           toolchain: ${{ matrix.os == 'ubuntu-latest' && 'nightly, stable' || 'stable' }}
           cache: true
@@ -82,3 +82,64 @@ jobs:
       - name: Run formatting checks
         if: steps.changes.outputs.changed == 'true' && matrix.os == 'ubuntu-latest'
         run: just lint-fmt
+
+      # Documentation builds from the same sources on every runner, like
+      # rustfmt. It runs in this job to reuse the dependencies Clippy built.
+      - name: Run documentation checks
+        if: steps.changes.outputs.changed == 'true' && matrix.os == 'ubuntu-latest'
+        run: just doc
+
+  msrv:
+    name: Rust minimum supported version check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Detect Rust changes
+        id: changes
+        uses: ./.github/actions/detect-changes
+        with:
+          patterns: |
+            \.rs$
+            (^|/)Cargo\.(toml|lock)$
+            ^justfile$
+            ^\.github/workflows/rust-lint\.yaml$
+            ^\.github/actions/detect-changes/action\.yml$
+
+      - name: Install Linux dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt install libglib2.0-dev \
+            libwebkit2gtk-4.1-dev \
+            build-essential \
+            curl \
+            wget \
+            file \
+            libxdo-dev \
+            libssl-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            lld
+
+      # `just check-msrv` installs the declared minimum toolchain itself.
+      - name: Install Rust toolchain
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: stable
+          cache: true
+
+      - name: Install just command runner
+        if: steps.changes.outputs.changed == 'true'
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+
+      - name: Check every workspace member on its declared rust-version
+        if: steps.changes.outputs.changed == 'true'
+        # An explicit bash shell adds pipefail, so a failed metadata query
+        # fails the step instead of checking zero packages.
+        shell: bash
+        run: |
+          cargo +stable metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[].name' \
+            | while read -r package; do just check-msrv "$package"; done

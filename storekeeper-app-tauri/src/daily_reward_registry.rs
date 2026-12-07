@@ -12,7 +12,7 @@ use storekeeper_core::GameId;
 ///
 /// Similar to `GameClientRegistry`, this allows storing different game clients
 /// that implement daily reward functionality in a single collection.
-pub struct DailyRewardRegistry {
+pub(crate) struct DailyRewardRegistry {
     clients: HashMap<GameId, Box<dyn DynDailyRewardClient>>,
 }
 
@@ -26,7 +26,7 @@ pub(crate) fn into_anyhow(error: Box<dyn std::error::Error + Send + Sync>) -> an
 impl DailyRewardRegistry {
     /// Creates a new empty registry.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             clients: HashMap::new(),
         }
@@ -35,7 +35,7 @@ impl DailyRewardRegistry {
     /// Registers a daily reward client in the registry.
     ///
     /// If a client for the same game already exists, it will be replaced.
-    pub fn register(&mut self, client: Box<dyn DynDailyRewardClient>) {
+    pub(crate) fn register(&mut self, client: Box<dyn DynDailyRewardClient>) {
         let id = client.game_id();
         tracing::debug!(game_id = ?id, "Registering daily reward client");
         self.clients.insert(id, client);
@@ -43,7 +43,7 @@ impl DailyRewardRegistry {
 
     /// Returns the number of registered clients.
     #[must_use]
-    pub fn len(&self) -> usize {
+    pub(crate) fn len(&self) -> usize {
         self.clients.len()
     }
 
@@ -56,19 +56,19 @@ impl DailyRewardRegistry {
             reason = "companion to len() for len_without_is_empty; only exercised in tests"
         )
     )]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.clients.is_empty()
     }
 
     /// Returns true if a specific game is registered.
     #[must_use]
-    pub fn has_game(&self, game_id: GameId) -> bool {
+    pub(crate) fn has_game(&self, game_id: GameId) -> bool {
         self.clients.contains_key(&game_id)
     }
 
     /// Returns the games that currently have a registered client.
     #[must_use]
-    pub fn game_ids(&self) -> HashSet<GameId> {
+    pub(crate) fn game_ids(&self) -> HashSet<GameId> {
         self.clients.keys().copied().collect()
     }
 
@@ -77,7 +77,10 @@ impl DailyRewardRegistry {
     /// # Errors
     ///
     /// Returns an error if the game is not registered or the fetch fails.
-    pub async fn get_status_for_game(&self, game_id: GameId) -> anyhow::Result<serde_json::Value> {
+    pub(crate) async fn get_status_for_game(
+        &self,
+        game_id: GameId,
+    ) -> anyhow::Result<serde_json::Value> {
         let client = self
             .clients
             .get(&game_id)
@@ -95,7 +98,10 @@ impl DailyRewardRegistry {
     /// # Errors
     ///
     /// Returns an error if the game is not registered or the claim fails.
-    pub async fn claim_for_game(&self, game_id: GameId) -> anyhow::Result<serde_json::Value> {
+    pub(crate) async fn claim_for_game(
+        &self,
+        game_id: GameId,
+    ) -> anyhow::Result<serde_json::Value> {
         let client = self
             .clients
             .get(&game_id)
@@ -111,7 +117,7 @@ impl DailyRewardRegistry {
     /// Gets reward status from a subset of registered clients.
     ///
     /// Same as `get_all_status` but only processes games in the given set.
-    pub async fn get_status_for_games(
+    pub(crate) async fn get_status_for_games(
         &self,
         game_ids: &HashSet<GameId>,
     ) -> HashMap<GameId, serde_json::Value> {
@@ -125,7 +131,7 @@ impl DailyRewardRegistry {
     /// awareness.
     ///
     /// Returns a map from game ID to the JSON-serialized reward status.
-    pub async fn get_all_status(&self) -> HashMap<GameId, serde_json::Value> {
+    pub(crate) async fn get_all_status(&self) -> HashMap<GameId, serde_json::Value> {
         provider_batch::batch_by_provider(&self.clients, None, |game_id, client| {
             Box::pin(async move { (game_id, client.get_reward_status_json().await) })
         })

@@ -8,7 +8,7 @@ use serde::Serialize;
 /// Error codes for frontend consumption.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum ErrorCode {
+pub(crate) enum ErrorCode {
     /// Configuration file not found.
     ConfigNotFound,
     /// Configuration file is malformed or invalid.
@@ -26,7 +26,7 @@ pub enum ErrorCode {
 /// Serializes as `{ "code": "CONFIG_NOT_FOUND", "message": "..." }` so the
 /// frontend can differentiate error types.
 #[derive(Debug, Clone, Serialize)]
-pub struct CommandError {
+pub(crate) struct CommandError {
     /// The error code identifying the type of error.
     pub code: ErrorCode,
     /// Human-readable error message.
@@ -36,7 +36,7 @@ pub struct CommandError {
 impl CommandError {
     /// Creates a new `CommandError` with the `Internal` error code.
     #[must_use]
-    pub fn internal(message: impl Into<String>) -> Self {
+    pub(crate) fn internal(message: impl Into<String>) -> Self {
         Self {
             code: ErrorCode::Internal,
             message: message.into(),
@@ -56,7 +56,7 @@ impl From<storekeeper_core::Error> for CommandError {
             storekeeper_core::Error::ConfigNotFound { .. } => ErrorCode::ConfigNotFound,
             storekeeper_core::Error::ConfigParseFailed { .. }
             | storekeeper_core::Error::TomlDeserialize(_)
-            | storekeeper_core::Error::ValidationError { .. }
+            | storekeeper_core::Error::Validation { .. }
             | storekeeper_core::Error::InvalidRegion(_)
             | storekeeper_core::Error::UnknownUidRegion(_)
             | storekeeper_core::Error::UnsupportedRegion { .. } => ErrorCode::ConfigInvalid,

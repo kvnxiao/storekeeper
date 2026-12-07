@@ -5,7 +5,7 @@ use storekeeper_core::GameId;
 
 /// All events emitted from the Tauri backend to the frontend.
 #[derive(Debug, Clone, Copy)]
-pub enum AppEvent {
+pub(crate) enum AppEvent {
     /// All resources have been fetched and updated.
     ResourcesUpdated,
     /// A manual refresh has started.
@@ -21,7 +21,7 @@ pub enum AppEvent {
 impl AppEvent {
     /// Returns the event name string used for Tauri event emission.
     #[must_use]
-    pub const fn as_str(self) -> &'static str {
+    pub(crate) const fn as_str(self) -> &'static str {
         match self {
             Self::ResourcesUpdated => "resources-updated",
             Self::RefreshStarted => "refresh-started",
@@ -35,7 +35,7 @@ impl AppEvent {
 /// Payload for per-game resource update events.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GameResourcePayload<'a> {
+pub(crate) struct GameResourcePayload<'a> {
     /// The game that was updated.
     pub game_id: GameId,
     /// The resource data for this game.

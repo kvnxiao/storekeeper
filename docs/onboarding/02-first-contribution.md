@@ -1,10 +1,10 @@
 # First Contribution
 
-Where to make changes for the common tasks. Follow the shape of the existing code in each place rather than the outline here; the closest existing game or component is the best template.
+Where to make changes for the common tasks. Follow the shape of the existing code in each place rather than the outline here; the closest existing game or component is the best template. The [architecture overview](../architecture/01-overview.md) and the documents it links define the terms used here, such as resources, API providers, registries, and state modules.
 
 ## Adding a New Game
 
-Adding a game touches both sides but changes no shared logic. Registries, polling, notifications, and state work with any game that implements the traits.
+Adding a game changes both the backend and the frontend but does not change shared logic. Registries, polling, notifications, and state work with any game that implements the game client traits in `storekeeper-core`.
 
 **Backend**
 
@@ -50,6 +50,7 @@ For Rust, read the [`rust-rules`](../../.claude/skills/rust-rules/) skill from `
 - [ ] `just fix` passes (Rust linting and formatting)
 - [ ] `just fix-web` passes (frontend linting, formatting, type checking)
 - [ ] `just test` passes
+- [ ] `just doc` passes (Rust documentation builds without rustdoc warnings)
 - [ ] `just test-web` passes
 - [ ] No `unwrap()` or `expect()` outside tests
 - [ ] Error types use `thiserror` with descriptive messages

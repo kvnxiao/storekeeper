@@ -139,16 +139,13 @@ fn register_hoyolab_game(
 /// HoYoLab-based game clients share a single `HoyolabClient` instance to
 /// avoid redundant HTTP client allocations.
 #[must_use]
-pub fn create_registry(config: &AppConfig, secrets: &SecretsConfig) -> GameClientRegistry {
+pub(crate) fn create_registry(config: &AppConfig, secrets: &SecretsConfig) -> GameClientRegistry {
     tracing::info!("Creating game client registry from configuration");
     let mut registry = GameClientRegistry::new();
 
     if secrets.hoyolab.is_configured() {
         tracing::debug!("HoYoLab credentials found, initializing HoYoLab-based clients");
-        let ltuid = secrets.hoyolab.ltuid();
-        let ltoken = secrets.hoyolab.ltoken();
-
-        match HoyolabClient::new(ltuid, ltoken) {
+        match HoyolabClient::new(&secrets.hoyolab.ltuid, &secrets.hoyolab.ltoken) {
             Ok(hoyolab) => {
                 for game in enabled_hoyolab_games(config) {
                     register_hoyolab_game(
@@ -232,7 +229,7 @@ pub fn create_registry(config: &AppConfig, secrets: &SecretsConfig) -> GameClien
 /// Daily reward clients share a single `HoyolabClient` and differ only by
 /// their endpoint configuration.
 #[must_use]
-pub fn create_daily_reward_registry(
+pub(crate) fn create_daily_reward_registry(
     config: &AppConfig,
     secrets: &SecretsConfig,
 ) -> DailyRewardRegistry {
@@ -244,10 +241,7 @@ pub fn create_daily_reward_registry(
         return registry;
     }
 
-    let ltuid = secrets.hoyolab.ltuid();
-    let ltoken = secrets.hoyolab.ltoken();
-
-    let hoyolab = match HoyolabClient::new(ltuid, ltoken) {
+    let hoyolab = match HoyolabClient::new(&secrets.hoyolab.ltuid, &secrets.hoyolab.ltoken) {
         Ok(client) => client,
         Err(e) => {
             tracing::warn!("Failed to create HoYoLab client for daily rewards: {e}");

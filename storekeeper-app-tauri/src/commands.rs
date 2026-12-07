@@ -34,31 +34,33 @@ use tauri_plugin_notification::NotificationExt;
 
 /// Gets all cached resources.
 #[tauri::command]
-pub async fn get_all_resources(state: State<'_, AppState>) -> Result<AllResources, CommandError> {
+pub(crate) async fn get_all_resources(
+    state: State<'_, AppState>,
+) -> Result<AllResources, CommandError> {
     Ok(state.get_resources().await)
 }
 
 /// Refreshes resources from all configured games.
 #[tauri::command]
-pub async fn refresh_resources(app_handle: AppHandle) -> Result<AllResources, CommandError> {
+pub(crate) async fn refresh_resources(app_handle: AppHandle) -> Result<AllResources, CommandError> {
     Ok(polling::refresh_now(&app_handle).await?)
 }
 
 /// Gets the current application configuration.
 #[tauri::command]
-pub async fn get_config() -> Result<AppConfig, CommandError> {
+pub(crate) async fn get_config() -> Result<AppConfig, CommandError> {
     Ok(AppConfig::load()?)
 }
 
 /// Gets the current secrets configuration.
 #[tauri::command]
-pub async fn get_secrets() -> Result<SecretsConfig, CommandError> {
+pub(crate) async fn get_secrets() -> Result<SecretsConfig, CommandError> {
     Ok(SecretsConfig::load()?)
 }
 
 /// Result returned by `save_and_apply`.
 #[derive(Serialize)]
-pub struct SaveResult {
+pub(crate) struct SaveResult {
     /// The effective locale after applying changes.
     effective_locale: String,
 }
@@ -71,7 +73,7 @@ pub struct SaveResult {
 /// 3. Selectively applies changes based on the diff
 /// 4. Returns the effective locale for frontend sync
 #[tauri::command]
-pub async fn save_and_apply(
+pub(crate) async fn save_and_apply(
     config: AppConfig,
     secrets: SecretsConfig,
     app_handle: AppHandle,
@@ -198,13 +200,13 @@ fn reveal_directory(dir: &Utf8Path) -> Result<(), CommandError> {
 
 /// Open the configuration folder in the system file manager.
 #[tauri::command]
-pub fn open_config_folder() -> Result<(), CommandError> {
+pub(crate) fn open_config_folder() -> Result<(), CommandError> {
     reveal_directory(&storekeeper_core::AppConfig::config_dir()?)
 }
 
 /// Open the log folder in the system file manager.
 #[tauri::command]
-pub fn open_log_folder() -> Result<(), CommandError> {
+pub(crate) fn open_log_folder() -> Result<(), CommandError> {
     reveal_directory(&logging::log_dir()?)
 }
 
@@ -213,7 +215,7 @@ pub fn open_log_folder() -> Result<(), CommandError> {
 /// Build the window asynchronously because `WebviewWindowBuilder::build` can
 /// deadlock on Windows when a synchronous command calls it.
 #[tauri::command]
-pub async fn open_logs_window(app_handle: AppHandle) -> Result<(), CommandError> {
+pub(crate) async fn open_logs_window(app_handle: AppHandle) -> Result<(), CommandError> {
     window::open_logs_window(&app_handle)?;
     Ok(())
 }
@@ -223,7 +225,7 @@ pub async fn open_logs_window(app_handle: AppHandle) -> Result<(), CommandError>
 /// The viewer polls every couple of seconds and each read covers up to one
 /// megabyte, so file I/O runs on the blocking pool.
 #[tauri::command]
-pub async fn read_log_tail(lines: usize) -> Result<Vec<String>, CommandError> {
+pub(crate) async fn read_log_tail(lines: usize) -> Result<Vec<String>, CommandError> {
     tauri::async_runtime::spawn_blocking(move || logging::read_tail(lines))
         .await
         .map_err(|e| CommandError::internal(format!("log read task failed: {e}")))?
@@ -232,7 +234,7 @@ pub async fn read_log_tail(lines: usize) -> Result<Vec<String>, CommandError> {
 
 /// Gets the cached daily reward status for all games.
 #[tauri::command]
-pub async fn get_daily_reward_status(
+pub(crate) async fn get_daily_reward_status(
     state: State<'_, AppState>,
 ) -> Result<AllDailyRewardStatus, CommandError> {
     Ok(state.get_daily_reward_status().await)
@@ -240,7 +242,7 @@ pub async fn get_daily_reward_status(
 
 /// Refreshes the daily reward status from all configured games.
 #[tauri::command]
-pub async fn refresh_daily_reward_status(
+pub(crate) async fn refresh_daily_reward_status(
     state: State<'_, AppState>,
 ) -> Result<AllDailyRewardStatus, CommandError> {
     let status = state.fetch_all_daily_reward_status().await;
@@ -250,7 +252,7 @@ pub async fn refresh_daily_reward_status(
 
 /// Claims daily reward for a specific game.
 #[tauri::command]
-pub async fn claim_daily_reward_for_game(
+pub(crate) async fn claim_daily_reward_for_game(
     game_id: GameId,
     app_handle: AppHandle,
     state: State<'_, AppState>,
@@ -275,7 +277,7 @@ pub async fn claim_daily_reward_for_game(
 
 /// Gets the daily reward status for a specific game.
 #[tauri::command]
-pub async fn get_daily_reward_status_for_game(
+pub(crate) async fn get_daily_reward_status_for_game(
     game_id: GameId,
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, CommandError> {
@@ -284,7 +286,7 @@ pub async fn get_daily_reward_status_for_game(
 
 /// Sends a preview notification for a specific game resource using cached data.
 #[tauri::command]
-pub async fn send_preview_notification(
+pub(crate) async fn send_preview_notification(
     game_id: GameId,
     resource_type: String,
     app_handle: AppHandle,
@@ -340,7 +342,7 @@ pub async fn send_preview_notification(
 ///
 /// Returns [`CommandError`] when the UID does not identify a supported server.
 #[tauri::command]
-pub fn detect_region(game_id: GameId, uid: &str) -> Result<&'static str, CommandError> {
+pub(crate) fn detect_region(game_id: GameId, uid: &str) -> Result<&'static str, CommandError> {
     let region = match game_id {
         GameId::GenshinImpact => Region::from_genshin_uid(uid),
         GameId::HonkaiStarRail => Region::from_hsr_uid(uid),
@@ -353,13 +355,13 @@ pub fn detect_region(game_id: GameId, uid: &str) -> Result<&'static str, Command
 
 /// Returns the list of supported locale codes.
 #[tauri::command]
-pub fn get_supported_locales() -> Vec<&'static str> {
+pub(crate) fn get_supported_locales() -> Vec<&'static str> {
     i18n::supported_locales()
 }
 
 /// Returns the effective locale currently in use by the backend.
 #[tauri::command]
-pub fn get_effective_locale() -> String {
+pub(crate) fn get_effective_locale() -> String {
     i18n::get_current_locale()
 }
 

@@ -10,7 +10,8 @@ Use `just` for repository tasks; see `justfile` for the full list.
 
 - For Rust changes, run `just fix`; for frontend changes, run `just fix-web`.
   Fix remaining warnings before finishing.
-- Run `just test` for Rust changes and `just test-web` for frontend changes.
+- Run `just test` and `just doc` for Rust changes and `just test-web` for
+  frontend changes.
 - Run `just dev` to start the app.
 
 Never disable a lint rule to silence an error. If the same rule fires
