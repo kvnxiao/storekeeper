@@ -17,7 +17,6 @@ edition = "2024"
 rust-version = "1.95"
 license = "MIT"
 repository = "https://github.com/kvnxiao/storekeeper"
-authors = ["Kevin Xiao"]
 
 [workspace.dependencies]
 # Tauri
@@ -54,9 +53,6 @@ anyhow = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tracing-appender = "0.2"
-
-# Rate limiting
-governor = "0.10"
 
 # Crypto
 md-5 = "0.11"
