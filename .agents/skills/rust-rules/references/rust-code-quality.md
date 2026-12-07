@@ -1,6 +1,6 @@
 ---
 paths: **/*.{rs,toml}
-description: "General Rust code-quality patterns; edition and MSRV, derived metadata, enums over booleans and strings, #[must_use], and choosing function parameter types."
+description: "General Rust code-quality patterns; edition and MSRV, derived metadata, enums over booleans and strings, state modeling, #[must_use], and choosing function parameter types."
 ---
 
 # Code Quality Standards
@@ -27,6 +27,36 @@ For tests over a catalog or fixture directory, discover members and derive count
 Keep expected parser results, serialized bytes, and golden outputs independent of the implementation
 under test.
 
+## Module and file organization (Default)
+
+Keep the binary entry point focused on argument parsing, configuration, invoking application logic,
+and reporting its result. Move substantive logic into cohesive modules; introduce a library target
+when integration tests or other callers need a Rust API.
+
+Name modules for their responsibility, such as `catalog` or `installation`. Keep a single-caller
+helper near its caller instead of creating a generic `utils` module. Follow the repository's module
+file layout unless a change improves navigation.
+
+Extract a function when its name expresses a distinct operation or removes repeated logic. Group
+values into a type when they share an invariant or lifecycle. Introduce a trait for required
+polymorphism or an explicit substitution boundary; keep a concrete type when neither is needed.
+
+When size or nesting lints fire, first simplify control flow or separate responsibilities. Extract
+an options type only when the arguments form a meaningful configuration; follow the
+[exception policy](rust-lints-and-formatting.md#limit-exceptions-to-their-approved-scope-required)
+when a cohesive implementation still exceeds a threshold.
+
+Keep unit tests in a `#[cfg(test)]` child module, inline or in a separate file such as
+`foo/tests.rs`, even when `tests.rs` is the directory's only file. Choose the layout for readability
+and navigation, following the
+[unit-test organization guidance](rust-testing.md#organize-unit-tests-as-child-modules-default).
+Reserve crate-root `tests/` for integration tests through the library's public API or the
+executable's external behavior.
+
+Use noun names for field-like getters and `as_`, `to_`, or `into_` according to conversion
+semantics. Name retrieval operations for the work they perform, such as `load_user`. See
+[Rust API naming conventions](https://rust-lang.github.io/api-guidelines/naming.html).
+
 ## Prefer Enums Over Booleans (Default)
 
 A `bool` parameter is opaque at the call site, and adjacent flags invite transposition.
@@ -47,6 +77,44 @@ pub enum ValidationMode { Lenient, Strict }
 
 fn process(data: &str, verbosity: Verbosity, validation: ValidationMode) {}
 ```
+
+## Represent valid state combinations explicitly (Required)
+
+When related fields in validated domain state represent mutually exclusive states or data valid only
+in certain states, use a representation that cannot express invalid combinations. Apply this
+requirement regardless of state count, even when existing control flow prevents those combinations
+from occurring.
+
+Allow raw input and incomplete builder values to represent combinations awaiting validation.
+Validate them at [input boundaries](rust-defensive-programming.md#input-validation-required) or in
+[`build()`](rust-api-design.md#deferred-validation-builder-required) before constructing domain
+state.
+
+Use enums with data stored only in variants where it is valid, or `Option<T>` when absence and
+presence express the complete state. Derive redundant flags from that state value. For example, this
+representation cannot express a finished job without its result or a job that is both running and
+finished:
+
+```rust
+enum JobState<T> {
+    Pending,
+    Running,
+    Finished(T),
+}
+```
+
+Use three or more mutually exclusive states of one entity or operation as a prompt to inspect
+conditionals for an implicit state machine. Look for phases and transitions encoded through
+combinations of fields. Count domain states rather than branches or independent flag combinations.
+
+Keep separate boolean fields for independent properties when every combination is valid. For
+example, keep `visible` and `enabled` separate when a control supports all four combinations. Do not
+merge fields solely because multiple modules or threads assign them. Follow the
+[scoped exception policy](rust-lints-and-formatting.md#limit-exceptions-to-their-approved-scope-required)
+when independent flags trigger `struct_excessive_bools`.
+
+An enum restricts representable state combinations; it does not enforce transition order. When order
+matters, enforce permitted transitions through the API.
 
 ## Prefer domain types after string boundaries (Default)
 
@@ -89,24 +157,23 @@ needs no additional annotation.
 pub struct QueryBuilder { filters: Vec<Filter> }
 
 impl QueryBuilder {
-    #[must_use]
     pub fn filter(mut self, filter: Filter) -> Self {
         self.filters.push(filter);
         self
     }
 }
 
-impl Lock {
-    #[must_use = "hold the guard for as long as the lock must remain acquired"]
-    pub fn acquire(&self) -> LockGuard<'_> { todo!() }
-}
+#[must_use = "hold the guard for as long as the lock must remain acquired"]
+pub struct LockGuard<'a> { lock: &'a Lock }
 ```
 
 Side-effecting functions whose return is incidental, simple getters, and expensive computations with
-no discard bug do not meet this criterion. Work cost alone does not justify the attribute.
+no discard bug do not meet this criterion. Work cost alone does not justify the attribute. Keep
+`clippy::must_use_candidate` allowed in the
+[lint baseline](rust-lints-and-formatting.md#install-the-complete-lint-baseline-required) and apply
+the attribute according to the discard contract.
 
 ```rust
-pub fn log_event(event: &Event) -> usize { todo!() }
 pub fn len(&self) -> usize { self.items.len() }
 ```
 
@@ -138,7 +205,7 @@ use camino::Utf8Path;
 
 pub fn read_config(path: impl AsRef<Utf8Path>) -> Result<Config> {
     let content = fs_err::read_to_string(path.as_ref())?;
-    todo!()
+    Config::parse(&content)
 }
 ```
 
