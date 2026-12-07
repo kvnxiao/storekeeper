@@ -34,10 +34,11 @@ Each game emits its own update event as soon as it finishes, before the batch co
 
 One lock guards the shared state: cached resources, registries, daily reward status, config and secrets, and notification cooldowns. Multiple readers or one writer, all async.
 
-Two things deliberately sit outside that lock:
+Three things deliberately sit outside that lock:
 
 - The refresh flag is atomic, so a caller can claim the right to refresh without waiting on the write lock. This is what makes overlapping fetches impossible.
 - The auto-claim scheduler waits on a notification handle, so a settings change can wake it immediately rather than after its current sleep.
+- The configured poll interval is published on a watch channel, so a settings save can reschedule the polling task without the task re-reading config under the lock.
 
 Secrets are kept in memory alongside config only so a save can be diffed against the previous state without re-reading files.
 
@@ -45,7 +46,7 @@ Secrets are kept in memory alongside config only so a save can be diffed against
 
 Three independent tokio tasks, each cancellable at shutdown:
 
-**Polling** refreshes resources on the configured interval, after a short startup delay, skipping the cycle if a refresh is already running or no games are configured.
+**Polling** refreshes resources on the configured interval, after a short startup delay, skipping the cycle if a refresh is already running or no games are configured. Saving a new interval reschedules the next poll from the end of the previous one, so the change applies without a restart.
 
 **Scheduled claims** claims daily rewards at each game's configured time. Sleeps are chunked so a claim time is not missed when the OS suspends, and the task also claims anything outstanding at startup. Failures retry with backoff.
 

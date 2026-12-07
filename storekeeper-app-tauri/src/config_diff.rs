@@ -9,6 +9,10 @@ use storekeeper_core::GameId;
 use storekeeper_core::SecretsConfig;
 
 /// Track general settings that `save_and_apply` applies independently.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag records whether one independent setting changed, and one save can change any combination"
+)]
 pub(crate) struct GeneralDiff {
     /// Whether the locale or language changed and requires a tray rebuild.
     pub locale_changed: bool,
@@ -18,11 +22,18 @@ pub(crate) struct GeneralDiff {
 
     /// Whether the log level changed and requires a filter swap.
     pub log_level_changed: bool,
+
+    /// Whether the poll interval changed and requires the polling loop to
+    /// reschedule.
+    pub poll_interval_changed: bool,
 }
 
 impl GeneralDiff {
     fn is_empty(&self) -> bool {
-        !self.locale_changed && !self.autostart_changed && !self.log_level_changed
+        !self.locale_changed
+            && !self.autostart_changed
+            && !self.log_level_changed
+            && !self.poll_interval_changed
     }
 }
 
@@ -65,6 +76,8 @@ pub(crate) fn compute(
         locale_changed: old_config.general.language != new_config.general.language,
         autostart_changed: old_config.general.autostart != new_config.general.autostart,
         log_level_changed: old_config.general.log_level != new_config.general.log_level,
+        poll_interval_changed: old_config.general.poll_interval_secs
+            != new_config.general.poll_interval_secs,
     };
 
     let mut needs_registry_rebuild = false;
@@ -375,6 +388,24 @@ mod tests {
 
         assert!(diff.general.log_level_changed);
         assert!(!diff.is_empty(), "a level change must reach the apply step");
+        assert!(!diff.needs_registry_rebuild);
+        assert!(diff.games_to_refresh.is_empty());
+    }
+
+    #[test]
+    fn poll_interval_change_only() {
+        let old = AppConfig::default();
+        let mut new = old.clone();
+        new.general.poll_interval_secs = old.general.poll_interval_secs + 60;
+
+        let secrets = SecretsConfig::default();
+        let diff = compute(&old, &new, &secrets, &secrets);
+
+        assert!(diff.general.poll_interval_changed);
+        assert!(
+            !diff.is_empty(),
+            "an interval change must reach the apply step"
+        );
         assert!(!diff.needs_registry_rebuild);
         assert!(diff.games_to_refresh.is_empty());
     }

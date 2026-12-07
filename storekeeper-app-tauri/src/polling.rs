@@ -11,6 +11,8 @@ use storekeeper_core::GameId;
 use tauri::AppHandle;
 use tauri::Emitter;
 use tauri::Manager;
+use tokio::sync::watch;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// A refresh was already in progress when the request arrived.
@@ -51,12 +53,11 @@ fn try_acquire_refresh(state: &AppState) -> Option<RefreshGuard<'_>> {
 /// configured game APIs and emits update events to the frontend.
 pub fn start_polling(app_handle: AppHandle, cancel_token: CancellationToken) {
     tauri::async_runtime::spawn(async move {
-        let state = app_handle.state::<AppState>();
-        let poll_interval_secs = state.poll_interval_secs().await;
-        let poll_interval = Duration::from_secs(poll_interval_secs);
+        let poll_interval_secs = app_handle.state::<AppState>().subscribe_poll_interval();
+        let initial_secs = *poll_interval_secs.borrow();
 
         tracing::info!(
-            poll_interval_secs = poll_interval_secs,
+            poll_interval_secs = initial_secs,
             "Starting background polling task"
         );
 
@@ -65,19 +66,54 @@ pub fn start_polling(app_handle: AppHandle, cancel_token: CancellationToken) {
         tracing::debug!("Performing initial resource fetch");
         try_refresh(&app_handle).await;
 
-        loop {
-            tokio::select! {
-                () = cancel_token.cancelled() => {
-                    tracing::info!("Background polling cancelled");
+        run_poll_loop(poll_interval_secs, &cancel_token, || {
+            try_refresh(&app_handle)
+        })
+        .await;
+    });
+}
+
+/// Calls `refresh` once per poll interval until `cancel_token` is cancelled.
+///
+/// Each interval runs from the end of the previous refresh. A changed interval
+/// reschedules the pending poll from that same point, so an interval shorter
+/// than the time already elapsed polls immediately.
+async fn run_poll_loop<F, Fut>(
+    mut poll_interval_secs: watch::Receiver<u64>,
+    cancel_token: &CancellationToken,
+    mut refresh: F,
+) where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = ()>,
+{
+    let mut last_poll = Instant::now();
+
+    loop {
+        let interval = Duration::from_secs(*poll_interval_secs.borrow_and_update());
+        let wait = interval.saturating_sub(last_poll.elapsed());
+
+        tokio::select! {
+            () = cancel_token.cancelled() => {
+                tracing::info!("Background polling cancelled");
+                break;
+            }
+            () = tokio::time::sleep(wait) => {
+                tracing::debug!("Scheduled poll triggered");
+                refresh().await;
+                last_poll = Instant::now();
+            }
+            changed = poll_interval_secs.changed() => {
+                if changed.is_err() {
+                    tracing::warn!("Poll interval sender dropped, stopping background polling");
                     break;
                 }
-                () = tokio::time::sleep(poll_interval) => {
-                    tracing::debug!("Scheduled poll triggered");
-                    try_refresh(&app_handle).await;
-                }
+                tracing::info!(
+                    poll_interval_secs = *poll_interval_secs.borrow(),
+                    "Poll interval changed, rescheduling the next poll"
+                );
             }
         }
-    });
+    }
 }
 
 /// Attempts a refresh, skipping if already refreshing or no clients configured.
@@ -201,4 +237,103 @@ pub async fn refresh_games(
 
     tracing::info!("Selective refresh completed");
     Ok(resources)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::mpsc;
+    use tokio::task::JoinHandle;
+
+    struct Poller {
+        interval_secs: watch::Sender<u64>,
+        polls: mpsc::Receiver<Instant>,
+        cancel_token: CancellationToken,
+        task: JoinHandle<()>,
+    }
+
+    impl Poller {
+        fn spawn(interval_secs: u64) -> Self {
+            let (interval_tx, interval_rx) = watch::channel(interval_secs);
+            let (polled_tx, polls) = mpsc::channel(4);
+            let cancel_token = CancellationToken::new();
+            let task = tokio::spawn({
+                let cancel_token = cancel_token.clone();
+                async move {
+                    run_poll_loop(interval_rx, &cancel_token, move || {
+                        let polled_tx = polled_tx.clone();
+                        async move {
+                            polled_tx
+                                .send(Instant::now())
+                                .await
+                                .expect("the test receives every poll");
+                        }
+                    })
+                    .await;
+                }
+            });
+            Self {
+                interval_secs: interval_tx,
+                polls,
+                cancel_token,
+                task,
+            }
+        }
+
+        async fn next_poll(&mut self) -> Instant {
+            self.polls.recv().await.expect("the poller keeps polling")
+        }
+
+        async fn stop(self) {
+            self.cancel_token.cancel();
+            self.task.await.expect("the poller stops without panicking");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_changed_interval_reschedules_the_next_poll() {
+        let mut poller = Poller::spawn(300);
+        let first = poller.next_poll().await;
+
+        poller
+            .interval_secs
+            .send(60)
+            .expect("the poller holds a receiver");
+        let second = poller.next_poll().await;
+
+        assert_eq!(second.duration_since(first), Duration::from_secs(60));
+        poller.stop().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interval_shorter_than_the_elapsed_time_polls_immediately() {
+        let mut poller = Poller::spawn(300);
+        let first = poller.next_poll().await;
+
+        tokio::time::sleep(Duration::from_secs(100)).await;
+        poller
+            .interval_secs
+            .send(30)
+            .expect("the poller holds a receiver");
+        let second = poller.next_poll().await;
+
+        assert_eq!(second.duration_since(first), Duration::from_secs(100));
+        poller.stop().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn dropping_the_interval_sender_stops_polling() {
+        let Poller {
+            interval_secs,
+            task,
+            ..
+        } = Poller::spawn(300);
+
+        drop(interval_secs);
+
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("the poller stops before its first poll")
+            .expect("the poller stops without panicking");
+    }
 }
