@@ -6,7 +6,7 @@ use icu_experimental::duration::ValidatedDurationFormatterOptions;
 use icu_experimental::duration::options::BaseStyle;
 use icu_experimental::duration::options::DurationFormatterOptions;
 use icu_experimental::duration::options::FieldDisplay;
-use jiff::Zoned;
+use jiff::ZonedDateTime;
 
 /// Formats a completion time using the current locale.
 ///
@@ -14,7 +14,7 @@ use jiff::Zoned;
 /// (e.g. "3:45 PM"). When on a different day, shows weekday + time
 /// (e.g. "Mon 3:45 PM" / "月 15:45") using ICU4X locale-aware formatting.
 #[must_use]
-pub fn format_time(completion: &Zoned, now: &Zoned) -> String {
+pub fn format_time(completion: &ZonedDateTime, now: &ZonedDateTime) -> String {
     let is_today = completion.date() == now.date();
 
     if is_today {
@@ -25,7 +25,7 @@ pub fn format_time(completion: &Zoned, now: &Zoned) -> String {
 }
 
 /// Formats just the time portion (hour + minute) using the current locale.
-fn format_time_only(dt: &Zoned) -> String {
+fn format_time_only(dt: &ZonedDateTime) -> String {
     let hour = u8::try_from(dt.hour()).unwrap_or(0);
     let minute = u8::try_from(dt.minute()).unwrap_or(0);
     let fallback = || format!("{hour}:{minute:02}");
@@ -46,7 +46,7 @@ fn format_time_only(dt: &Zoned) -> String {
 
 /// Formats weekday + time (e.g. "Mon 3:45 PM") using ICU4X locale-aware
 /// formatting.
-fn format_weekday_time(dt: &Zoned) -> String {
+fn format_weekday_time(dt: &ZonedDateTime) -> String {
     let hour = u8::try_from(dt.hour()).unwrap_or(0);
     let minute = u8::try_from(dt.minute()).unwrap_or(0);
     let fallback = || {
