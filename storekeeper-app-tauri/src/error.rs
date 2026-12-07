@@ -78,12 +78,6 @@ impl From<std::io::Error> for CommandError {
     }
 }
 
-impl From<crate::polling::RefreshInProgress> for CommandError {
-    fn from(err: crate::polling::RefreshInProgress) -> Self {
-        Self::internal(err.to_string())
-    }
-}
-
 impl From<anyhow::Error> for CommandError {
     fn from(err: anyhow::Error) -> Self {
         Self::internal(format!("{err:#}"))

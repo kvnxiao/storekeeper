@@ -9,6 +9,7 @@ mod config_diff;
 mod daily_reward_registry;
 mod error;
 mod events;
+mod fetch_status;
 mod i18n;
 mod logging;
 mod notification;

@@ -11,8 +11,8 @@ use std::future::Future;
 use std::pin::Pin;
 use storekeeper_core::GameId;
 
-/// Type alias for the result of a per-game operation.
-type OperationResult = (
+/// The result of one game's operation.
+pub(crate) type OperationResult = (
     GameId,
     Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>>,
 );
@@ -29,17 +29,19 @@ type OperationResult = (
 /// returns a pinned future yielding the game ID paired with the result. The
 /// closure is responsible for any side effects like event emission or
 /// inter-operation delays.
+///
+/// Returns every operation's result, failures included.
 pub(crate) async fn batch_by_provider<C, F>(
     clients: &HashMap<GameId, Box<C>>,
     game_filter: Option<&HashSet<GameId>>,
     operation: F,
-) -> HashMap<GameId, serde_json::Value>
+) -> Vec<OperationResult>
 where
     C: ?Sized + Sync,
     F: Fn(GameId, &C) -> Pin<Box<dyn Future<Output = OperationResult> + Send + '_>>,
 {
     if clients.is_empty() {
-        return HashMap::new();
+        return Vec::new();
     }
 
     let active_clients: Vec<_> = clients
@@ -48,7 +50,7 @@ where
         .collect();
 
     if active_clients.is_empty() {
-        return HashMap::new();
+        return Vec::new();
     }
 
     let providers: HashSet<_> = active_clients
@@ -74,27 +76,28 @@ where
         })
         .collect();
 
-    let all_results = join_all(provider_futures).await;
-    collect_results(all_results)
+    join_all(provider_futures)
+        .await
+        .into_iter()
+        .flatten()
+        .collect()
 }
 
-/// Collects results from provider batches into a single map, logging failures.
-fn collect_results(all_results: Vec<Vec<OperationResult>>) -> HashMap<GameId, serde_json::Value> {
+/// Keeps the successful results, logging each failure.
+pub(crate) fn successes(results: Vec<OperationResult>) -> HashMap<GameId, serde_json::Value> {
     let mut map = HashMap::new();
-    for provider_results in all_results {
-        for (game_id, result) in provider_results {
-            match result {
-                Ok(data) => {
-                    tracing::debug!(game_id = ?game_id, "Batch operation succeeded");
-                    map.insert(game_id, data);
-                }
-                Err(e) => {
-                    tracing::warn!(
-                        game_id = ?game_id,
-                        error = %crate::logging::error_chain(e.as_ref()),
-                        "Batch operation failed"
-                    );
-                }
+    for (game_id, result) in results {
+        match result {
+            Ok(data) => {
+                tracing::debug!(game_id = ?game_id, "Batch operation succeeded");
+                map.insert(game_id, data);
+            }
+            Err(e) => {
+                tracing::warn!(
+                    game_id = ?game_id,
+                    error = %crate::logging::error_chain(e.as_ref()),
+                    "Batch operation failed"
+                );
             }
         }
     }
@@ -150,10 +153,12 @@ mod tests {
     async fn do_work_by_provider(
         clients: &HashMap<GameId, Box<dyn MockClient>>,
     ) -> HashMap<GameId, serde_json::Value> {
-        batch_by_provider(clients, None, |id, c| {
-            Box::pin(async move { (id, c.do_work().await) })
-        })
-        .await
+        successes(
+            batch_by_provider(clients, None, |id, c| {
+                Box::pin(async move { (id, c.do_work().await) })
+            })
+            .await,
+        )
     }
 
     async fn count_and_work(
@@ -198,10 +203,12 @@ mod tests {
     async fn closure_can_add_side_effects() {
         let clients = make_clients(&[(GameId::GenshinImpact, false)]);
         let counter = AtomicU32::new(0);
-        let result = batch_by_provider(&clients, None, |id, c| {
-            Box::pin(count_and_work(&counter, id, c))
-        })
-        .await;
+        let result = successes(
+            batch_by_provider(&clients, None, |id, c| {
+                Box::pin(count_and_work(&counter, id, c))
+            })
+            .await,
+        );
         assert_eq!(result.len(), 1);
         assert_eq!(counter.load(Ordering::Relaxed), 1);
     }

@@ -38,6 +38,8 @@
   "notification_cooldown_remaining": "Ready in {duration} ({local_time})",
   "notification_title": "{game_name} - {resource_name}",
   "notification_no_data": "No data yet, try refreshing",
+  "notification_hoyolab_credentials_rejected": "HoYoLab rejected your credentials. Update them in Settings.",
+  "notification_kuro_credentials_rejected": "Kuro rejected the request. Your OAuth code may have expired; update it in Settings.",
 
   "tray_refresh_now": "Refresh Now",
   "tray_open_config_folder": "Open Config Folder",

@@ -38,6 +38,8 @@
   "notification_cooldown_remaining": "{duration}后就绪（{local_time}）",
   "notification_title": "{game_name} - {resource_name}",
   "notification_no_data": "暂无数据，请尝试刷新",
+  "notification_hoyolab_credentials_rejected": "HoYoLab 拒绝了你的凭据。请在设置中更新。",
+  "notification_kuro_credentials_rejected": "Kuro 拒绝了请求。你的 OAuth 代码可能已过期，请在设置中更新。",
 
   "tray_refresh_now": "立即刷新",
   "tray_open_config_folder": "打开配置文件夹",

@@ -42,8 +42,8 @@ pub(crate) async fn get_all_resources(
 
 /// Refreshes resources from all configured games.
 #[tauri::command]
-pub(crate) async fn refresh_resources(app_handle: AppHandle) -> Result<AllResources, CommandError> {
-    Ok(polling::refresh_now(&app_handle).await?)
+pub(crate) async fn refresh_resources(app_handle: AppHandle) -> AllResources {
+    polling::refresh_now(&app_handle).await
 }
 
 /// Gets the current application configuration.
@@ -159,6 +159,15 @@ pub(crate) async fn save_and_apply(
         let mut inner = state.inner.write().await;
         for game_id in &diff.games_to_reset_notifications {
             inner.notification_tracker.clear_for_game(*game_id);
+        }
+    }
+
+    // New credentials end the rejection streak, so a refresh that rejects
+    // them again notifies again.
+    if !diff.games_with_new_credentials.is_empty() {
+        let mut inner = state.inner.write().await;
+        for game_id in &diff.games_with_new_credentials {
+            inner.rejected_credentials.remove(game_id);
         }
     }
 
@@ -368,10 +377,15 @@ pub(crate) fn get_effective_locale() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fetch_status::FetchFailure;
+    use crate::fetch_status::GameFetchStatus;
+    use jiff::Timestamp;
     use serde_json::Value;
     use serde_json::json;
     use std::collections::BTreeMap;
     use std::collections::BTreeSet;
+    use std::collections::HashMap;
+    use storekeeper_core::FailureKind;
     use storekeeper_core::GenshinResourceType;
     use storekeeper_core::HsrResourceType;
     use storekeeper_core::ResourceNotificationConfig;
@@ -380,6 +394,8 @@ mod tests {
 
     const FRONTEND_SETTINGS_TYPES: &str =
         include_str!("../../frontend/src/modules/settings/settings.types.ts");
+    const FRONTEND_RESOURCES_TYPES: &str =
+        include_str!("../../frontend/src/modules/resources/resources.types.ts");
 
     const FRONTEND_GAME_CONSTANTS: &str =
         include_str!("../../frontend/src/modules/games/games.constants.ts");
@@ -472,9 +488,15 @@ mod tests {
         members
     }
 
-    fn assert_matches_interface(populated: &Value, sparse: &Value, pointer: &str, interface: &str) {
+    fn assert_matches_interface(
+        source: &str,
+        populated: &Value,
+        sparse: &Value,
+        pointer: &str,
+        interface: &str,
+    ) {
         let rust = keys_at(populated, pointer);
-        let members = ts_interface_members(FRONTEND_SETTINGS_TYPES, interface);
+        let members = ts_interface_members(source, interface);
         let typescript: BTreeSet<String> = members.keys().cloned().collect();
 
         assert_eq!(
@@ -547,7 +569,13 @@ mod tests {
             ("/games/zenless_zone_zero", "HoyolabGameConfig"),
             ("/games/wuthering_waves", "WuwaConfig"),
         ] {
-            assert_matches_interface(&populated, &sparse, pointer, interface);
+            assert_matches_interface(
+                FRONTEND_SETTINGS_TYPES,
+                &populated,
+                &sparse,
+                pointer,
+                interface,
+            );
         }
     }
 
@@ -562,6 +590,7 @@ mod tests {
             serde_json::from_value(json!({})).expect("fixture should parse");
 
         assert_matches_interface(
+            FRONTEND_SETTINGS_TYPES,
             &serde_json::to_value(&populated).expect("should serialize"),
             &serde_json::to_value(&sparse).expect("should serialize"),
             "",
@@ -578,7 +607,55 @@ mod tests {
             ("/hoyolab", "HoyolabSecrets"),
             ("/kuro", "KuroSecrets"),
         ] {
-            assert_matches_interface(&secrets, &secrets, pointer, interface);
+            assert_matches_interface(
+                FRONTEND_SETTINGS_TYPES,
+                &secrets,
+                &secrets,
+                pointer,
+                interface,
+            );
+        }
+    }
+
+    #[test]
+    fn resources_and_fetch_status_match_their_frontend_interfaces() {
+        let failed = GameFetchStatus {
+            last_success: Some(Timestamp::UNIX_EPOCH),
+            last_error: Some(FetchFailure {
+                kind: FailureKind::Temporary,
+                message: "timed out".to_string(),
+                at: Timestamp::UNIX_EPOCH,
+            }),
+        };
+        let populated = serde_json::to_value(AllResources {
+            games: HashMap::from([(GameId::GenshinImpact, json!([]))]),
+            status: HashMap::from([(GameId::GenshinImpact, failed)]),
+            last_updated: Some(Timestamp::UNIX_EPOCH),
+        })
+        .expect("should serialize");
+        let empty = serde_json::to_value(AllResources::default()).expect("should serialize");
+        let never_fetched = serde_json::to_value(AllResources {
+            status: HashMap::from([(GameId::GenshinImpact, GameFetchStatus::default())]),
+            ..AllResources::default()
+        })
+        .expect("should serialize");
+
+        for (sparse, pointer, interface) in [
+            (&empty, "", "AllResources"),
+            (&never_fetched, "/status/GENSHIN_IMPACT", "GameFetchStatus"),
+            (
+                &populated,
+                "/status/GENSHIN_IMPACT/lastError",
+                "FetchFailure",
+            ),
+        ] {
+            assert_matches_interface(
+                FRONTEND_RESOURCES_TYPES,
+                &populated,
+                sparse,
+                pointer,
+                interface,
+            );
         }
     }
 
@@ -589,7 +666,7 @@ mod tests {
         })
         .expect("should serialize");
 
-        assert_matches_interface(&result, &result, "", "SaveResult");
+        assert_matches_interface(FRONTEND_SETTINGS_TYPES, &result, &result, "", "SaveResult");
     }
 
     #[test]

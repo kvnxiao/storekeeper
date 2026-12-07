@@ -2,7 +2,9 @@
 
 use crate::events::AppEvent;
 use crate::events::GameResourcePayload;
+use crate::fetch_status::FetchFailure;
 use crate::provider_batch;
+use jiff::Timestamp;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use storekeeper_core::DynGameClient;
@@ -62,12 +64,9 @@ impl GameClientRegistry {
     /// - Different providers are fetched in parallel for efficiency
     ///
     /// Emits a per-game event after each successful fetch.
-    /// Returns a map from game ID to the JSON-serialized resources.
-    /// Clients that fail to fetch are logged and skipped.
-    pub(crate) async fn fetch_all(
-        &self,
-        app_handle: &AppHandle,
-    ) -> HashMap<GameId, serde_json::Value> {
+    /// Returns each game's JSON-serialized resources or its classified,
+    /// logged failure.
+    pub(crate) async fn fetch_all(&self, app_handle: &AppHandle) -> FetchResults {
         self.fetch(None, app_handle).await
     }
 
@@ -78,7 +77,7 @@ impl GameClientRegistry {
         &self,
         game_ids: &HashSet<GameId>,
         app_handle: &AppHandle,
-    ) -> HashMap<GameId, serde_json::Value> {
+    ) -> FetchResults {
         self.fetch(Some(game_ids), app_handle).await
     }
 
@@ -86,7 +85,7 @@ impl GameClientRegistry {
         &self,
         game_filter: Option<&HashSet<GameId>>,
         app_handle: &AppHandle,
-    ) -> HashMap<GameId, serde_json::Value> {
+    ) -> FetchResults {
         provider_batch::batch_by_provider(&self.clients, game_filter, |game_id, client| {
             let app_handle = app_handle.clone();
             Box::pin(async move {
@@ -98,7 +97,32 @@ impl GameClientRegistry {
             })
         })
         .await
+        .into_iter()
+        .map(|(game_id, result)| {
+            (
+                game_id,
+                result.map_err(|e| fetch_failure(game_id, e.as_ref())),
+            )
+        })
+        .collect()
     }
+}
+
+/// Each game's fetched resources, or the reason its fetch failed.
+pub(crate) type FetchResults = HashMap<GameId, Result<serde_json::Value, FetchFailure>>;
+
+fn fetch_failure(
+    game_id: GameId,
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+) -> FetchFailure {
+    let failure = FetchFailure::from_error(error, Timestamp::now());
+    tracing::warn!(
+        game_id = ?game_id,
+        kind = ?failure.kind,
+        error = %failure.message,
+        "Resource fetch failed"
+    );
+    failure
 }
 
 fn emit_game_resources(app_handle: &AppHandle, game_id: GameId, resources: &serde_json::Value) {

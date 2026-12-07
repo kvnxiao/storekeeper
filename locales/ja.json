@@ -38,6 +38,8 @@
   "notification_cooldown_remaining": "準備完了まで{duration}（{local_time}）",
   "notification_title": "{game_name} - {resource_name}",
   "notification_no_data": "データなし、更新してください",
+  "notification_hoyolab_credentials_rejected": "HoYoLab が認証情報を拒否しました。設定で更新してください。",
+  "notification_kuro_credentials_rejected": "Kuro がリクエストを拒否しました。OAuth コードの有効期限が切れている可能性があります。設定で更新してください。",
 
   "tray_refresh_now": "今すぐ更新",
   "tray_open_config_folder": "設定フォルダを開く",

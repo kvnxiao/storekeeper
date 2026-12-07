@@ -35,10 +35,27 @@ export interface GameResourcePayload {
   data: GameResource[];
 }
 
+/** What the user can do about a failed fetch (SCREAMING_SNAKE from Rust) */
+export type FailureKind = "CREDENTIALS_REJECTED" | "TEMPORARY" | "UNEXPECTED";
+
+/** A failed fetch (camelCase from Rust) */
+export interface FetchFailure {
+  kind: FailureKind;
+  message: string;
+  at: string; // ISO 8601 datetime
+}
+
+/** A game's latest fetch outcome (camelCase from Rust) */
+export interface GameFetchStatus {
+  lastSuccess?: string; // ISO 8601 datetime
+  lastError?: FetchFailure;
+}
+
 /** All resources from all games (camelCase from Rust) */
 export interface AllResources {
   games?: Partial<Record<GameId, GameResource[]>>;
-  lastUpdated?: string; // ISO 8601 datetime
+  status?: Partial<Record<GameId, GameFetchStatus>>;
+  lastUpdated: string | null; // ISO 8601 datetime
 }
 
 /** Type guards */

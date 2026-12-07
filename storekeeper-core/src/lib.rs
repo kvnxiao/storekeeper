@@ -6,6 +6,7 @@
 mod config;
 mod daily_reward;
 mod error;
+mod failure;
 mod game;
 mod game_id;
 mod macros;
@@ -38,6 +39,7 @@ pub use daily_reward::DailyRewardStatus;
 pub use daily_reward::DynDailyRewardClient;
 pub use error::Error;
 pub use error::Result;
+pub use failure::FailureKind;
 pub use game::DynGameClient;
 pub use game::GameClient;
 pub use game_id::ApiProvider;

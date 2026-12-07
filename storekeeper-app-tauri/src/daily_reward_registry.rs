@@ -121,21 +121,28 @@ impl DailyRewardRegistry {
         &self,
         game_ids: &HashSet<GameId>,
     ) -> HashMap<GameId, serde_json::Value> {
-        provider_batch::batch_by_provider(&self.clients, Some(game_ids), |game_id, client| {
-            Box::pin(async move { (game_id, client.get_reward_status_json().await) })
-        })
-        .await
+        self.get_status(Some(game_ids)).await
     }
 
     /// Gets reward status from all registered clients with rate limit
     /// awareness.
     ///
     /// Returns a map from game ID to the JSON-serialized reward status.
+    /// Clients that fail are logged and skipped.
     pub(crate) async fn get_all_status(&self) -> HashMap<GameId, serde_json::Value> {
-        provider_batch::batch_by_provider(&self.clients, None, |game_id, client| {
-            Box::pin(async move { (game_id, client.get_reward_status_json().await) })
-        })
-        .await
+        self.get_status(None).await
+    }
+
+    async fn get_status(
+        &self,
+        game_filter: Option<&HashSet<GameId>>,
+    ) -> HashMap<GameId, serde_json::Value> {
+        provider_batch::successes(
+            provider_batch::batch_by_provider(&self.clients, game_filter, |game_id, client| {
+                Box::pin(async move { (game_id, client.get_reward_status_json().await) })
+            })
+            .await,
+        )
     }
 }
 

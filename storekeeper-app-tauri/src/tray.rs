@@ -71,9 +71,7 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
         "refresh" => {
             let app = app.clone();
             tauri::async_runtime::spawn(async move {
-                if let Err(e) = crate::polling::refresh_now(&app).await {
-                    tracing::error!("Refresh failed: {e}");
-                }
+                crate::polling::refresh_now(&app).await;
             });
         }
         "open_config" => {

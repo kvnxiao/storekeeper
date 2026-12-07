@@ -82,6 +82,28 @@ impl ClientError {
         Self::InvalidConfig(reason.into())
     }
 
+    /// Returns whether repeating the request unchanged can succeed.
+    ///
+    /// - True for connection and timeout failures, middleware failures, and
+    ///   HTTP 408, 429, and 5xx statuses.
+    /// - False for API errors, which each client classifies by its own codes,
+    ///   for requests that cannot be built or redirected, and for unreadable
+    ///   responses and configuration errors.
+    #[must_use]
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Self::HttpRequest(error) => {
+                !(error.is_builder() || error.is_redirect() || error.is_decode())
+            }
+            Self::Middleware(_) => true,
+            Self::HttpStatus { status, .. } => matches!(status, 408 | 429 | 500..=599),
+            Self::Deserialize(_)
+            | Self::ApiError { .. }
+            | Self::AuthenticationFailed(_)
+            | Self::InvalidConfig(_) => false,
+        }
+    }
+
     /// Returns the error code if this is an API error.
     #[must_use]
     pub fn api_error_code(&self) -> Option<i32> {
@@ -114,5 +136,45 @@ mod tests {
         const fn assert_sync<T: Sync>() {}
         assert_send::<ClientError>();
         assert_sync::<ClientError>();
+    }
+
+    #[test]
+    fn throttles_server_errors_and_middleware_failures_are_transient() {
+        let transient = [
+            ClientError::http_status(408, "request timeout"),
+            ClientError::http_status(429, "too many requests"),
+            ClientError::http_status(503, "service unavailable"),
+            ClientError::Middleware("connector failed".to_string()),
+        ];
+
+        for error in transient {
+            assert!(error.is_transient(), "{error} is transient");
+        }
+    }
+
+    #[test]
+    fn api_client_and_parse_errors_are_not_transient() {
+        let lasting = [
+            ClientError::http_status(403, "forbidden"),
+            ClientError::http_status(404, "not found"),
+            ClientError::api_error(-100, "Cookies are not valid."),
+            ClientError::from(serde_json::from_str::<u8>("x").expect_err("not a number")),
+            ClientError::auth_failed("expired"),
+            ClientError::invalid_config("missing uid"),
+            ClientError::from(
+                reqwest::Client::new()
+                    .get("http://localhost")
+                    .header(
+                        "cookie", "a
+b",
+                    )
+                    .build()
+                    .expect_err("a header value cannot hold a newline"),
+            ),
+        ];
+
+        for error in lasting {
+            assert!(!error.is_transient(), "{error} is not transient");
+        }
     }
 }
