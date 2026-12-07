@@ -330,20 +330,15 @@ mod tests {
         ];
 
         for (game, lookup) in games {
-            let mut seen: Vec<(&str, &str)> = Vec::new();
+            let served = supported(lookup);
 
-            for region in Region::VARIANTS {
-                let Ok(server) = lookup(*region) else {
-                    continue;
-                };
-
+            for (index, (region, server)) in served.iter().enumerate() {
+                let earlier = served.iter().take(index).find(|(_, s)| s == server);
                 assert!(
-                    !seen.iter().any(|(_, s)| *s == server),
-                    "{game} maps {} onto `{server}`, already used by {:?}",
-                    region.as_str(),
-                    seen.iter().find(|(_, s)| *s == server).map(|(r, _)| r)
+                    earlier.is_none(),
+                    "{game} maps {region} onto `{server}`, already used by {:?}",
+                    earlier.map(|(r, _)| r)
                 );
-                seen.push((region.as_str(), server));
             }
         }
     }
@@ -421,16 +416,9 @@ mod tests {
     /// Generate UID candidates for every one- and two-digit prefix at lengths
     /// 8 through 10.
     fn candidate_uids() -> Vec<String> {
-        let mut uids = Vec::new();
-        for prefix in 0..100u32 {
-            for total in [8, 9, 10] {
-                let prefix = prefix.to_string();
-                if prefix.len() < total {
-                    uids.push(format!("{prefix}{}", "0".repeat(total - prefix.len())));
-                }
-            }
-        }
-        uids
+        (0..100u32)
+            .flat_map(|prefix| [8, 9, 10].map(|total| format!("{prefix:0<total$}")))
+            .collect()
     }
 
     /// The API string a UID resolves to is the wire contract; relabelling a

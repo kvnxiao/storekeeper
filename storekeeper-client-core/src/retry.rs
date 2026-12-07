@@ -240,24 +240,34 @@ mod tests {
         assert_eq!(result, Ok(42));
     }
 
+    async fn retry_counting_calls(
+        config: &RetryConfig,
+        result_for_call: impl Fn(u32) -> Result<i32, String>,
+        is_retryable: impl Fn(&String) -> bool,
+    ) -> (Result<i32, String>, u32) {
+        let mut calls = 0u32;
+        let result = retry_with_backoff(
+            config,
+            || {
+                calls += 1;
+                std::future::ready(result_for_call(calls))
+            },
+            is_retryable,
+        )
+        .await;
+        (result, calls)
+    }
+
     #[tokio::test(start_paused = true)]
     async fn retry_with_backoff_retries_and_recovers() {
         let config = RetryConfig::new(3, 100, 1000);
-        let mut calls = 0u32;
-        let result = retry_with_backoff(
+        let (result, calls) = retry_counting_calls(
             &config,
-            || {
-                calls += 1;
-                let c = calls;
-                async move {
-                    if c <= 2 {
-                        Err("transient".to_string())
-                    } else {
-                        Ok(99)
-                    }
-                }
+            |call| match call {
+                ..=2 => Err("transient".to_string()),
+                _ => Ok(99),
             },
-            |_: &String| true,
+            |_| true,
         )
         .await;
         assert_eq!(result, Ok(99));
@@ -267,14 +277,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn retry_with_backoff_non_retryable_fails_immediately() {
         let config = RetryConfig::new(3, 100, 1000);
-        let mut calls = 0u32;
-        let result = retry_with_backoff(
+        let (result, calls) = retry_counting_calls(
             &config,
-            || {
-                calls += 1;
-                async { Err::<i32, _>("fatal".to_string()) }
-            },
-            |e: &String| e != "fatal",
+            |_| Err("fatal".to_string()),
+            |error| error != "fatal",
         )
         .await;
         assert_eq!(result, Err("fatal".to_string()));
@@ -284,16 +290,8 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn retry_with_backoff_exhausts_retries() {
         let config = RetryConfig::new(2, 100, 1000);
-        let mut calls = 0u32;
-        let result = retry_with_backoff(
-            &config,
-            || {
-                calls += 1;
-                async { Err::<i32, _>("always fails".to_string()) }
-            },
-            |_: &String| true,
-        )
-        .await;
+        let (result, calls) =
+            retry_counting_calls(&config, |_| Err("always fails".to_string()), |_| true).await;
         assert_eq!(result, Err("always fails".to_string()));
         assert_eq!(calls, 3, "one initial attempt plus two retries");
     }

@@ -252,26 +252,30 @@ mod tests {
         task: JoinHandle<()>,
     }
 
+    async fn record_polls(
+        interval_secs: watch::Receiver<u64>,
+        cancel_token: CancellationToken,
+        polled_tx: mpsc::Sender<Instant>,
+    ) {
+        run_poll_loop(interval_secs, &cancel_token, move || {
+            send_poll_time(polled_tx.clone())
+        })
+        .await;
+    }
+
+    async fn send_poll_time(polled_tx: mpsc::Sender<Instant>) {
+        polled_tx
+            .send(Instant::now())
+            .await
+            .expect("the test receives every poll");
+    }
+
     impl Poller {
         fn spawn(interval_secs: u64) -> Self {
             let (interval_tx, interval_rx) = watch::channel(interval_secs);
             let (polled_tx, polls) = mpsc::channel(4);
             let cancel_token = CancellationToken::new();
-            let task = tokio::spawn({
-                let cancel_token = cancel_token.clone();
-                async move {
-                    run_poll_loop(interval_rx, &cancel_token, move || {
-                        let polled_tx = polled_tx.clone();
-                        async move {
-                            polled_tx
-                                .send(Instant::now())
-                                .await
-                                .expect("the test receives every poll");
-                        }
-                    })
-                    .await;
-                }
-            });
+            let task = tokio::spawn(record_polls(interval_rx, cancel_token.clone(), polled_tx));
             Self {
                 interval_secs: interval_tx,
                 polls,

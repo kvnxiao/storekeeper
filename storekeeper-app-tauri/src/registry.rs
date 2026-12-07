@@ -68,27 +68,7 @@ impl GameClientRegistry {
         &self,
         app_handle: &AppHandle,
     ) -> HashMap<GameId, serde_json::Value> {
-        provider_batch::batch_by_provider(&self.clients, None, |game_id, client| {
-            let app_handle = app_handle.clone();
-            Box::pin(async move {
-                let result = client.fetch_resources_json().await;
-
-                if let Ok(ref resources) = result {
-                    let payload = GameResourcePayload {
-                        game_id,
-                        data: resources,
-                    };
-                    if let Err(e) =
-                        app_handle.emit(AppEvent::GameResourceUpdated.as_str(), &payload)
-                    {
-                        tracing::warn!(error = %e, "Failed to emit GameResourceUpdated event");
-                    }
-                }
-
-                (game_id, result)
-            })
-        })
-        .await
+        self.fetch(None, app_handle).await
     }
 
     /// Fetches resources from a subset of registered clients.
@@ -99,27 +79,35 @@ impl GameClientRegistry {
         game_ids: &HashSet<GameId>,
         app_handle: &AppHandle,
     ) -> HashMap<GameId, serde_json::Value> {
-        provider_batch::batch_by_provider(&self.clients, Some(game_ids), |game_id, client| {
+        self.fetch(Some(game_ids), app_handle).await
+    }
+
+    async fn fetch(
+        &self,
+        game_filter: Option<&HashSet<GameId>>,
+        app_handle: &AppHandle,
+    ) -> HashMap<GameId, serde_json::Value> {
+        provider_batch::batch_by_provider(&self.clients, game_filter, |game_id, client| {
             let app_handle = app_handle.clone();
             Box::pin(async move {
-                let result = client.fetch_resources_json().await;
-
-                if let Ok(ref resources) = result {
-                    let payload = GameResourcePayload {
-                        game_id,
-                        data: resources,
-                    };
-                    if let Err(e) =
-                        app_handle.emit(AppEvent::GameResourceUpdated.as_str(), &payload)
-                    {
-                        tracing::warn!(error = %e, "Failed to emit GameResourceUpdated event");
-                    }
-                }
-
+                let result = client
+                    .fetch_resources_json()
+                    .await
+                    .inspect(|resources| emit_game_resources(&app_handle, game_id, resources));
                 (game_id, result)
             })
         })
         .await
+    }
+}
+
+fn emit_game_resources(app_handle: &AppHandle, game_id: GameId, resources: &serde_json::Value) {
+    let payload = GameResourcePayload {
+        game_id,
+        data: resources,
+    };
+    if let Err(e) = app_handle.emit(AppEvent::GameResourceUpdated.as_str(), &payload) {
+        tracing::warn!(error = %e, "Failed to emit GameResourceUpdated event");
     }
 }
 

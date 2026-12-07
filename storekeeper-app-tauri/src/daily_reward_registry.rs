@@ -182,25 +182,21 @@ mod tests {
         }
 
         fn get_reward_status_json(&self) -> BoxFuture<'_, Result<serde_json::Value, BoxError>> {
-            let should_fail = self.should_fail;
-            Box::pin(async move {
-                if should_fail {
-                    Err("mock status error".into())
-                } else {
-                    Ok(serde_json::json!({"info": {"is_signed": true, "total_sign_day": 10}}))
-                }
-            })
+            let result = if self.should_fail {
+                Err("mock status error".into())
+            } else {
+                Ok(serde_json::json!({"info": {"is_signed": true, "total_sign_day": 10}}))
+            };
+            Box::pin(std::future::ready(result))
         }
 
         fn claim_daily_reward_json(&self) -> BoxFuture<'_, Result<serde_json::Value, BoxError>> {
-            let should_fail = self.should_fail;
-            Box::pin(async move {
-                if should_fail {
-                    Err("mock claim error".into())
-                } else {
-                    Ok(serde_json::json!({"success": true}))
-                }
-            })
+            let result = if self.should_fail {
+                Err("mock claim error".into())
+            } else {
+                Ok(serde_json::json!({"success": true}))
+            };
+            Box::pin(std::future::ready(result))
         }
     }
 
