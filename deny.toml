@@ -12,6 +12,7 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+unmaintained = "all"
 # Each ignored advisory is `unmaintained` on a transitive crate that no
 # first-party dependency selects. A vulnerability advisory is never ignored
 # here.
