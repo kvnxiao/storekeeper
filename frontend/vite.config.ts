@@ -28,6 +28,9 @@ export default defineConfig({
       project: "./project.inlang",
       outdir: "./src/paraglide",
       strategy: ["localStorage", "baseLocale"],
+      // The plugin defaults to virtual modules. Vitest cannot resolve them
+      // because vitest.config.ts does not load this plugin.
+      outputStructure: "message-modules",
     }),
     devtools(),
     nitro(),

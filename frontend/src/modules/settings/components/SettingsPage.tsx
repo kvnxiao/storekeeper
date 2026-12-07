@@ -1,7 +1,7 @@
 import { createForm } from "@tanstack/solid-form";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query";
 import ArrowLeft from "lucide-solid/icons/arrow-left";
-import CircleAlert from "lucide-solid/icons/circle-alert";
+import CircleExclamationPoint from "lucide-solid/icons/circle-exclamation-point";
 import { createMemo, For, onMount, Show, type VoidComponent } from "solid-js";
 import { core } from "@/modules/core/core.state";
 import type { ResourceType } from "@/modules/games/games.constants";
@@ -180,7 +180,7 @@ const SettingsForm: VoidComponent<SettingsFormProps> = (props) => {
         >
           <div class="flex items-center gap-3">
             <Tooltip content={m.settings_unsaved_changes()} triggerClass="flex items-center">
-              <CircleAlert
+              <CircleExclamationPoint
                 aria-hidden="true"
                 class="size-5 animate-pulse text-amber-500 motion-reduce:animate-none"
               />

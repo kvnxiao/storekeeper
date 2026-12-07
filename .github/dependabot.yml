@@ -10,6 +10,23 @@ updates:
       default-days: 1
     commit-message:
       prefix: "chore(frontend)"
+    # The next major version of each package below requires Solid 2. Remove
+    # these entries when the app migrates to Solid 2.
+    ignore:
+      - dependency-name: "solid-js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@kobalte/core"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@solidjs/testing-library"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@tanstack/solid-query"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@tanstack/solid-router"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@tanstack/solid-start"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite-plugin-solid"
+        update-types: ["version-update:semver-major"]
     groups:
       # Single PR per ecosystem: catch all update types (incl. major) so
       # updates are batched into one PR rather than opened individually.
