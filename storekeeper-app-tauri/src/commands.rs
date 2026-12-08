@@ -183,26 +183,31 @@ pub(crate) async fn save_and_apply(
     })
 }
 
+#[cfg(target_os = "windows")]
+const FILE_MANAGER: &str = "explorer";
+#[cfg(target_os = "macos")]
+const FILE_MANAGER: &str = "open";
+#[cfg(target_os = "linux")]
+const FILE_MANAGER: &str = "xdg-open";
+
 /// Create `dir` when absent, then reveal it in the OS file manager.
 fn reveal_directory(dir: &Utf8Path) -> Result<(), CommandError> {
     if !dir.exists() {
         fs_err::create_dir_all(dir)?;
     }
 
-    #[cfg(target_os = "windows")]
-    {
-        std::process::Command::new("explorer").arg(dir).spawn()?;
-    }
-
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("open").arg(dir).spawn()?;
-    }
-
-    #[cfg(target_os = "linux")]
-    {
-        std::process::Command::new("xdg-open").arg(dir).spawn()?;
-    }
+    // A failed spawn reports only the OS error, which reads as a missing
+    // directory when the file manager program is the missing file.
+    #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+    std::process::Command::new(FILE_MANAGER)
+        .arg(dir)
+        .spawn()
+        .map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("failed to start {FILE_MANAGER} for {dir}: {e}"),
+            )
+        })?;
 
     Ok(())
 }
@@ -210,13 +215,19 @@ fn reveal_directory(dir: &Utf8Path) -> Result<(), CommandError> {
 /// Open the configuration folder in the system file manager.
 #[tauri::command]
 pub(crate) fn open_config_folder() -> Result<(), CommandError> {
-    reveal_directory(&storekeeper_core::AppConfig::config_dir()?)
+    storekeeper_core::AppConfig::config_dir()
+        .map_err(CommandError::from)
+        .and_then(|dir| reveal_directory(&dir))
+        .inspect_err(|e| tracing::warn!(error = %e, "Failed to open the config folder"))
 }
 
 /// Open the log folder in the system file manager.
 #[tauri::command]
 pub(crate) fn open_log_folder() -> Result<(), CommandError> {
-    reveal_directory(&logging::log_dir()?)
+    logging::log_dir()
+        .map_err(CommandError::from)
+        .and_then(|dir| reveal_directory(&dir))
+        .inspect_err(|e| tracing::warn!(error = %e, "Failed to open the log folder"))
 }
 
 /// Open the log viewer window, or focus it when it is already open.
@@ -225,8 +236,9 @@ pub(crate) fn open_log_folder() -> Result<(), CommandError> {
 /// deadlock on Windows when a synchronous command calls it.
 #[tauri::command]
 pub(crate) async fn open_logs_window(app_handle: AppHandle) -> Result<(), CommandError> {
-    window::open_logs_window(&app_handle)?;
-    Ok(())
+    window::open_logs_window(&app_handle)
+        .map_err(CommandError::from)
+        .inspect_err(|e| tracing::warn!(error = %e, "Failed to open the log window"))
 }
 
 /// Return the last `lines` entries of the current day's log file as raw JSON.
@@ -267,7 +279,13 @@ pub(crate) async fn claim_daily_reward_for_game(
     state: State<'_, AppState>,
 ) -> Result<serde_json::Value, CommandError> {
     tracing::info!(game_id = ?game_id, "Manual daily reward claim requested for specific game");
-    let result = state.claim_daily_reward_for_game(game_id).await?;
+    let result = state
+        .claim_daily_reward_for_game(game_id)
+        .await
+        .map_err(CommandError::from)
+        .inspect_err(|e| {
+            tracing::warn!(game_id = ?game_id, error = %e, "Manual daily reward claim failed");
+        })?;
 
     if let Ok(game_status) = state.get_daily_reward_status_for_game(game_id).await {
         let mut current_status = state.get_daily_reward_status().await;
@@ -341,6 +359,14 @@ pub(crate) async fn send_preview_notification(
         .map_err(|e| CommandError {
             code: ErrorCode::NotificationError,
             message: e.to_string(),
+        })
+        .inspect_err(|e| {
+            tracing::warn!(
+                game_id = ?game_id,
+                resource = resource_type.as_str(),
+                error = %e,
+                "Failed to show the preview notification"
+            );
         })
 }
 

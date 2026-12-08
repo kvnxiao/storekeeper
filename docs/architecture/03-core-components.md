@@ -81,6 +81,8 @@ Resource notifications continue from the last known values while a game's data i
 
 Commands cover reading resources, reading and saving settings, daily reward status and claiming, locale queries, and deriving a game's region from its UID. Events cover refresh started, a single game updated, all resources updated, and a daily reward claimed. Commands return typed error codes rather than opaque strings, so the frontend can branch on the failure.
 
+The commands for actions the user starts log each failure as a warning before returning it: claiming a daily reward, previewing a notification, and opening the config folder, the log folder, or the log window. The window does not show a message for these failures. When the configured log level includes warnings, the log file and the log viewer show the reason.
+
 Both sides hardcode shared contracts: event names, config field names and omission rules, and per-game resource keys. Rust tests read the frontend's source and compare those declarations with the backend. Renaming a contract on one side without updating the other fails `cargo test` before the mismatch affects users.
 
 ### Saving Settings Applies the Minimum

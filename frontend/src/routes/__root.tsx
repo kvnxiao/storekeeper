@@ -10,6 +10,7 @@ import { type Component, createEffect, onMount, type ParentComponent, Show } fro
 import { HydrationScript } from "solid-js/web";
 import { queryClient } from "@/modules/core/core.queryClient";
 import { core } from "@/modules/core/core.state";
+import { errorText } from "@/modules/core/core.utils";
 import { Button } from "@/modules/ui/components/Button";
 import { ErrorBanner } from "@/modules/ui/components/ErrorBanner";
 import * as m from "@/paraglide/messages";
@@ -55,7 +56,9 @@ const RootComponent: Component = () => {
 const RootErrorPage: Component<ErrorComponentProps> = (props) => (
   <div class="flex min-h-screen flex-col items-center justify-center gap-4 p-4">
     <h1 class="text-lg font-bold text-zinc-950 dark:text-white">{m.error_title()}</h1>
-    <ErrorBanner class="max-w-sm break-all font-mono text-sm">{String(props.error)}</ErrorBanner>
+    <ErrorBanner class="max-w-sm break-all font-mono text-sm">
+      {props.error instanceof Error ? String(props.error) : errorText(props.error)}
+    </ErrorBanner>
     <Button color="blue" onClick={() => window.location.reload()}>
       {m.error_reload()}
     </Button>
