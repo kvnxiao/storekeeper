@@ -3,13 +3,13 @@
 use crate::resource::GenshinResource;
 use jiff::Timestamp;
 use serde::Deserialize;
-use serde::Deserializer;
 use storekeeper_client_hoyolab::HoyolabGame;
 use storekeeper_client_hoyolab::HoyolabGameClient;
 use storekeeper_core::CooldownResource;
 use storekeeper_core::ExpeditionResource;
 use storekeeper_core::GameId;
 use storekeeper_core::Region;
+use storekeeper_core::Seconds;
 use storekeeper_core::StaminaResource;
 use storekeeper_core::seconds_after;
 
@@ -26,21 +26,50 @@ const REALM_STEP_COINS: u32 = 30;
 
 /// API response structure for Genshin daily note.
 ///
-/// The `*_time` fields are seconds until the event, sent as strings.
+/// The `*_time` fields are seconds until the event.
 #[derive(Debug, Clone, Deserialize)]
 pub struct DailyNoteResponse {
     current_resin: u32,
     max_resin: u32,
-    #[serde(deserialize_with = "seconds_from_string")]
-    resin_recovery_time: u64,
+    resin_recovery_time: Seconds,
     current_home_coin: u32,
     max_home_coin: u32,
-    #[serde(deserialize_with = "seconds_from_string")]
-    home_coin_recovery_time: u64,
+    home_coin_recovery_time: Seconds,
     current_expedition_num: u32,
     max_expedition_num: u32,
     expeditions: Vec<ExpeditionInfo>,
     transformer: Option<TransformerInfo>,
+    /// Daily commissions completed today.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    finished_task_num: Option<u32>,
+    /// Daily commissions available today.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    total_task_num: Option<u32>,
+    /// Whether the bonus reward for finishing every daily commission is
+    /// claimed.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    is_extra_task_reward_received: Option<bool>,
+    /// Weekly boss rewards left this week at the reduced resin cost.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    remain_resin_discount_num: Option<u32>,
+    /// Weekly boss rewards per week at the reduced resin cost.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    resin_discount_num_limit: Option<u32>,
 }
 
 /// Status of an expedition.
@@ -54,20 +83,18 @@ pub(crate) enum ExpeditionStatus {
 
 #[derive(Debug, Clone, Deserialize)]
 struct ExpeditionInfo {
-    #[serde(deserialize_with = "seconds_from_string")]
-    remained_time: u64,
-    /// URL to the avatar's side icon.
+    remained_time: Seconds,
+    /// URL of the character's side icon.
     #[expect(
         dead_code,
-        reason = "deserialized from the API response but not yet surfaced to the UI"
+        reason = "HoYoLab response field kept for future supplementary UI"
     )]
-    avatar_side_icon: String,
-    /// Current status of the expedition.
+    avatar_side_icon: Option<String>,
     #[expect(
         dead_code,
-        reason = "deserialized from the API response but not yet surfaced to the UI"
+        reason = "HoYoLab response field kept for future supplementary UI"
     )]
-    status: ExpeditionStatus,
+    status: Option<ExpeditionStatus>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -88,15 +115,6 @@ struct TransformerRecoveryTime {
     #[serde(rename = "Second")]
     second: u32,
     reached: bool,
-}
-
-fn seconds_from_string<'de, D>(deserializer: D) -> std::result::Result<u64, D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let text = String::deserialize(deserializer)?;
-    text.parse()
-        .map_err(|e| serde::de::Error::custom(format!("invalid seconds string {text:?}: {e}")))
 }
 
 /// Genshin Impact as a [`HoyolabGame`].
@@ -124,14 +142,14 @@ impl HoyolabGame for Genshin {
         resources.push(GenshinResource::Resin(StaminaResource::new(
             note.current_resin,
             note.max_resin,
-            seconds_after(now, note.resin_recovery_time),
+            seconds_after(now, note.resin_recovery_time.get()),
             RESIN_REGEN_SECONDS,
         )));
 
         resources.push(GenshinResource::RealmCurrency(StaminaResource::stepped(
             note.current_home_coin,
             note.max_home_coin,
-            seconds_after(now, note.home_coin_recovery_time),
+            seconds_after(now, note.home_coin_recovery_time.get()),
             REALM_REGEN_SECONDS,
             REALM_STEP_COINS,
         )));
@@ -155,7 +173,7 @@ impl HoyolabGame for Genshin {
         let earliest_finish = note
             .expeditions
             .iter()
-            .map(|expedition| expedition.remained_time)
+            .map(|expedition| expedition.remained_time.get())
             .min();
         if earliest_finish.is_none() && note.current_expedition_num > 0 {
             tracing::warn!("Genshin reported active expeditions but expedition list is empty");
@@ -190,6 +208,11 @@ mod tests {
             "home_coin_recovery_time": "144000",
             "current_expedition_num": 2,
             "max_expedition_num": 5,
+            "finished_task_num": 3,
+            "total_task_num": 4,
+            "is_extra_task_reward_received": false,
+            "remain_resin_discount_num": 1,
+            "resin_discount_num_limit": 3,
             "expeditions": [
                 { "remained_time": "7200", "avatar_side_icon": "", "status": "Ongoing" },
                 { "remained_time": "1800", "avatar_side_icon": "", "status": "Ongoing" },
@@ -220,37 +243,34 @@ mod tests {
         fixture
     }
 
+    fn fixture_resources() -> Vec<GenshinResource> {
+        vec![
+            GenshinResource::Resin(StaminaResource::new(
+                100,
+                200,
+                at("2026-01-01T08:00:00Z"),
+                480,
+            )),
+            GenshinResource::RealmCurrency(StaminaResource::stepped(
+                1200,
+                2400,
+                at("2026-01-02T16:00:00Z"),
+                3600,
+                30,
+            )),
+            GenshinResource::ParametricTransformer(CooldownResource::new(
+                false,
+                at("2026-01-02T02:30:15Z"),
+            )),
+            GenshinResource::Expeditions(ExpeditionResource::new(2, 5, at("2026-01-01T00:30:00Z"))),
+        ]
+    }
+
     #[test]
     fn maps_every_resource_from_the_daily_note() {
         let resources = Genshin::build_resources(&note(note_fixture()), at("2026-01-01T00:00:00Z"));
 
-        assert_eq!(
-            resources,
-            vec![
-                GenshinResource::Resin(StaminaResource::new(
-                    100,
-                    200,
-                    at("2026-01-01T08:00:00Z"),
-                    480,
-                )),
-                GenshinResource::RealmCurrency(StaminaResource::stepped(
-                    1200,
-                    2400,
-                    at("2026-01-02T16:00:00Z"),
-                    3600,
-                    30,
-                )),
-                GenshinResource::ParametricTransformer(CooldownResource::new(
-                    false,
-                    at("2026-01-02T02:30:15Z"),
-                )),
-                GenshinResource::Expeditions(ExpeditionResource::new(
-                    2,
-                    5,
-                    at("2026-01-01T00:30:00Z"),
-                )),
-            ]
-        );
+        assert_eq!(resources, fixture_resources());
     }
 
     #[test]
@@ -340,5 +360,25 @@ mod tests {
             url,
             "https://sg-public-api.hoyolab.com/event/game_record/genshin/api/dailyNote?server=os_usa&role_id=600000001"
         );
+    }
+
+    #[test]
+    fn maps_the_same_resources_without_the_supplementary_fields() {
+        let mut minimal = note_fixture();
+        for key in [
+            "finished_task_num",
+            "total_task_num",
+            "is_extra_task_reward_received",
+            "remain_resin_discount_num",
+            "resin_discount_num_limit",
+        ] {
+            minimal
+                .as_object_mut()
+                .expect("the fixture is an object")
+                .remove(key);
+        }
+        let resources = Genshin::build_resources(&note(minimal), at("2026-01-01T00:00:00Z"));
+
+        assert_eq!(resources, fixture_resources());
     }
 }
