@@ -56,7 +56,6 @@ impl From<storekeeper_core::Error> for CommandError {
             storekeeper_core::Error::ConfigNotFound { .. } => ErrorCode::ConfigNotFound,
             storekeeper_core::Error::ConfigParseFailed { .. }
             | storekeeper_core::Error::TomlDeserialize(_)
-            | storekeeper_core::Error::Validation { .. }
             | storekeeper_core::Error::InvalidRegion(_)
             | storekeeper_core::Error::UnknownUidRegion(_)
             | storekeeper_core::Error::UnsupportedRegion { .. } => ErrorCode::ConfigInvalid,

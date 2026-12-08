@@ -14,6 +14,7 @@ Install the following tools:
 | [pnpm](https://pnpm.io/) | See `frontend/package.json` `packageManager` | Frontend package manager |
 | [Vite+](https://viteplus.dev/) | Latest (`vp` CLI) | Frontend checks, fixes, tests, and dependency updates |
 | [just](https://github.com/casey/just) | Latest | Command runner |
+| [cargo-shear](https://github.com/Boshen/cargo-shear) | Latest | Unused Rust dependency check in `just lint` |
 | [tauri-cli](https://v2.tauri.app/reference/cli/) | v2 | Desktop app bundling |
 | [Platform deps](https://v2.tauri.app/start/prerequisites/) | n/a | OS-specific build tools |
 
@@ -57,7 +58,7 @@ This compiles the Rust backend and starts the Vite dev server for the frontend. 
 ## Common Commands
 
 ```bash
-just lint      # Run clippy + format check (Rust)
+just lint      # Run clippy + format check + unused dependency check (Rust)
 just fix       # Auto-fix lint issues + format (Rust)
 just lint-web  # Run format, lint + type checks (frontend, via Vite+)
 just fix-web   # Auto-fix lint + format (frontend, via Vite+)

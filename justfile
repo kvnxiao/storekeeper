@@ -7,13 +7,16 @@ default:
 fmt:
     cargo +nightly fmt --all
 
-lint: lint-clippy lint-fmt
+lint: lint-clippy lint-fmt lint-deps
 
 lint-clippy:
     cargo +stable clippy {{clippy_scope}} -- -D warnings
 
 lint-fmt:
     cargo +nightly fmt --all --check
+
+lint-deps:
+    cargo +stable shear
 
 fix:
     cargo +stable clippy --fix {{clippy_scope}} --allow-dirty

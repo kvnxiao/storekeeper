@@ -45,10 +45,6 @@ const buttonStyle = tv({
         // Disabled
         "disabled:before:shadow-none disabled:after:shadow-none",
       ],
-      outline: [
-        "border-zinc-950/10 text-zinc-950 hover:bg-zinc-950/2.5 active:bg-zinc-950/5",
-        "dark:border-white/15 dark:text-white dark:hover:bg-white/5 dark:active:bg-white/10",
-      ],
       plain: [
         "border-transparent text-zinc-950 hover:bg-zinc-950/10 active:bg-zinc-950/15",
         "dark:text-white dark:hover:bg-white/15 dark:active:bg-white/20",
@@ -63,24 +59,13 @@ const buttonStyle = tv({
         "text-zinc-950 [--btn-bg:white] [--btn-border:theme(colors.zinc.950/10%)] [--btn-hover-overlay:theme(colors.zinc.950/2.5%)]",
         "dark:text-white dark:[--btn-bg:theme(colors.zinc.800)] dark:[--btn-hover-overlay:theme(colors.white/5%)]",
       ],
-      zinc: [
-        "text-white [--btn-bg:theme(colors.zinc.600)] [--btn-border:theme(colors.zinc.700/90%)] [--btn-hover-overlay:theme(colors.white/10%)]",
-        "dark:[--btn-hover-overlay:theme(colors.white/5%)]",
-      ],
       blue: [
         "text-white [--btn-bg:theme(colors.blue.600)] [--btn-border:theme(colors.blue.700/90%)] [--btn-hover-overlay:theme(colors.white/10%)]",
-      ],
-      red: [
-        "text-white [--btn-bg:theme(colors.red.600)] [--btn-border:theme(colors.red.700/90%)] [--btn-hover-overlay:theme(colors.white/10%)]",
-      ],
-      green: [
-        "text-white [--btn-bg:theme(colors.green.600)] [--btn-border:theme(colors.green.700/90%)] [--btn-hover-overlay:theme(colors.white/10%)]",
       ],
     },
     size: {
       sm: "px-2.5 py-1 text-xs",
       md: "px-3 py-1.5 text-sm",
-      lg: "px-4 py-2 text-base",
       icon: "p-1.5 rounded-full",
     },
   },
@@ -94,7 +79,6 @@ const buttonStyle = tv({
   ],
   defaultVariants: {
     variant: "solid",
-    color: "dark/zinc",
     size: "md",
   },
 });
@@ -103,10 +87,11 @@ export type ButtonStyleProps = VariantProps<typeof buttonStyle>;
 
 /** Button classes for any element styled as a button (see ButtonLink). */
 export function buttonClass(variants: ButtonStyleProps & { class?: string }): string {
+  const solid = variants.variant === "solid" || !variants.variant;
   return buttonStyle({
     variant: variants.variant,
-    // Color only applies to the solid variant
-    color: variants.variant === "solid" || !variants.variant ? variants.color : undefined,
+    // A color's text class would replace the plain variant's own text color.
+    color: solid ? (variants.color ?? "dark/zinc") : undefined,
     size: variants.size,
     class: variants.class,
   });

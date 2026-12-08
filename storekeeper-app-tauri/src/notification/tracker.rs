@@ -113,15 +113,6 @@ impl NotificationTracker {
     pub(crate) fn clear_for_game(&mut self, game_id: GameId) {
         self.cooldowns.retain(|(id, _), _| *id != game_id);
     }
-
-    /// Clears all cooldown entries.
-    #[expect(
-        dead_code,
-        reason = "kept for API symmetry with clear_for_game; not currently called"
-    )]
-    pub(crate) fn clear_all(&mut self) {
-        self.cooldowns.clear();
-    }
 }
 
 #[cfg(test)]

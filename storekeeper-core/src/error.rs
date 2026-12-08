@@ -27,15 +27,6 @@ pub enum Error {
     #[error("TOML deserialization error: {0}")]
     TomlDeserialize(#[from] toml::de::Error),
 
-    /// Validation error for configuration or input.
-    #[error("Validation error: {field} {constraint}")]
-    Validation {
-        /// The field that failed validation.
-        field: String,
-        /// The constraint that was violated.
-        constraint: String,
-    },
-
     /// Invalid region specified.
     #[error("Invalid region: {0}")]
     InvalidRegion(String),

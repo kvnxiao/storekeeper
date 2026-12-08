@@ -124,3 +124,190 @@ impl HttpClientBuilder {
         Ok(client)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::sync::Mutex;
+    use tokio::io::AsyncReadExt;
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+    use tokio::net::TcpStream;
+
+    type RequestHeads = Arc<Mutex<Vec<String>>>;
+
+    async fn serve(statuses: &'static [u16]) -> (String, RequestHeads) {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind the test server");
+        let url = format!(
+            "http://{}",
+            listener.local_addr().expect("read the server address")
+        );
+        let heads = RequestHeads::default();
+        tokio::spawn(answer_in_order(listener, statuses, Arc::clone(&heads)));
+        (url, heads)
+    }
+
+    async fn answer_in_order(listener: TcpListener, statuses: &'static [u16], heads: RequestHeads) {
+        for index in 0_usize.. {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                return;
+            };
+            let head = read_head(&mut stream).await;
+            heads.lock().expect("lock the request log").push(head);
+            let status = statuses
+                .get(index)
+                .or(statuses.last())
+                .copied()
+                .unwrap_or(200);
+            let reply =
+                format!("HTTP/1.1 {status} Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            stream
+                .write_all(reply.as_bytes())
+                .await
+                .expect("write the response");
+        }
+    }
+
+    async fn read_head(stream: &mut TcpStream) -> String {
+        let mut head = Vec::new();
+        let mut buf = [0_u8; 1024];
+        while !head.ends_with(b"\r\n\r\n") {
+            let read = stream.read(&mut buf).await.expect("read the request");
+            if read == 0 {
+                break;
+            }
+            head.extend_from_slice(&buf[..read]);
+        }
+        String::from_utf8_lossy(&head).into_owned()
+    }
+
+    fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+        head.lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.trim())
+    }
+
+    fn only_head(heads: &RequestHeads) -> String {
+        let heads = heads.lock().expect("lock the request log");
+        assert_eq!(heads.len(), 1, "expected one request, got {heads:?}");
+        heads[0].clone()
+    }
+
+    fn request_count(heads: &RequestHeads) -> usize {
+        heads.lock().expect("lock the request log").len()
+    }
+
+    #[tokio::test]
+    async fn build_sends_the_default_user_agent() {
+        let (url, heads) = serve(&[200]).await;
+        let client = HttpClientBuilder::new().build().expect("build the client");
+
+        client.get(&url).send().await.expect("send the request");
+
+        assert_eq!(
+            header(&only_head(&heads), "user-agent"),
+            Some(DEFAULT_USER_AGENT)
+        );
+    }
+
+    #[tokio::test]
+    async fn build_sends_the_custom_user_agent_and_every_added_header() {
+        let (url, heads) = serve(&[200]).await;
+        let client = HttpClientBuilder::new()
+            .user_agent("storekeeper-test")
+            .header("x-rpc-language", "en-us")
+            .expect("accept the header value")
+            .header_static("x-rpc-client_type", "5")
+            .build()
+            .expect("build the client");
+
+        client.get(&url).send().await.expect("send the request");
+
+        let head = only_head(&heads);
+        assert_eq!(header(&head, "user-agent"), Some("storekeeper-test"));
+        assert_eq!(header(&head, "x-rpc-language"), Some("en-us"));
+        assert_eq!(header(&head, "x-rpc-client_type"), Some("5"));
+    }
+
+    #[tokio::test]
+    async fn a_later_header_replaces_an_earlier_one_with_the_same_name() {
+        let (url, heads) = serve(&[200]).await;
+        let client = HttpClientBuilder::new()
+            .header_static("x-rpc-language", "en-us")
+            .header("x-rpc-language", "ja-jp")
+            .expect("accept the header value")
+            .build()
+            .expect("build the client");
+
+        client.get(&url).send().await.expect("send the request");
+
+        let head = only_head(&heads);
+        assert_eq!(header(&head, "x-rpc-language"), Some("ja-jp"));
+        assert_eq!(head.matches("x-rpc-language").count(), 1, "{head}");
+    }
+
+    #[test]
+    fn header_rejects_a_value_with_a_line_break() {
+        let result = HttpClientBuilder::new().header("x-rpc-language", "en\nus");
+
+        assert!(
+            matches!(result, Err(ClientError::InvalidConfig(_))),
+            "got {result:?}"
+        );
+    }
+
+    #[test]
+    fn build_rejects_a_user_agent_with_a_line_break() {
+        let result = HttpClientBuilder::new()
+            .user_agent("storekeeper\ntest")
+            .build();
+
+        assert!(
+            matches!(result, Err(ClientError::InvalidConfig(_))),
+            "got {result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn build_with_retry_retries_a_server_error() {
+        let (url, heads) = serve(&[503, 200]).await;
+        let client = HttpClientBuilder::new()
+            .build_with_retry(1)
+            .expect("build the client");
+
+        let response = client.get(&url).send().await.expect("send the request");
+
+        assert_eq!(response.status(), 200);
+        assert_eq!(request_count(&heads), 2);
+    }
+
+    #[tokio::test]
+    async fn build_with_retry_returns_the_last_response_after_the_retry_limit() {
+        let (url, heads) = serve(&[500]).await;
+        let client = HttpClientBuilder::new()
+            .build_with_retry(1)
+            .expect("build the client");
+
+        let response = client.get(&url).send().await.expect("send the request");
+
+        assert_eq!(response.status(), 500);
+        assert_eq!(request_count(&heads), 2);
+    }
+
+    #[tokio::test]
+    async fn build_with_retry_does_not_retry_a_client_error() {
+        let (url, heads) = serve(&[404]).await;
+        let client = HttpClientBuilder::new()
+            .build_with_retry(3)
+            .expect("build the client");
+
+        let response = client.get(&url).send().await.expect("send the request");
+
+        assert_eq!(response.status(), 404);
+        assert_eq!(request_count(&heads), 1);
+    }
+}

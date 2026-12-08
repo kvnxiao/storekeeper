@@ -172,12 +172,15 @@ impl DailyRewardClient for HoyolabDailyRewardClient {
         let rewards = self.get_monthly_rewards().await?;
 
         let today_index = if info.is_signed {
-            info.total_sign_day.saturating_sub(1) as usize
+            info.total_sign_day.saturating_sub(1)
         } else {
-            info.total_sign_day as usize
+            info.total_sign_day
         };
 
-        let today_reward = rewards.get(today_index).cloned();
+        let today_reward = usize::try_from(today_index)
+            .ok()
+            .and_then(|index| rewards.get(index))
+            .cloned();
 
         Ok(DailyRewardStatus::new(info, today_reward, rewards))
     }
@@ -205,6 +208,10 @@ impl DailyRewardClient for HoyolabDailyRewardClient {
             .await
         {
             Ok(sign) => sign,
+            // A manual claim that races the scheduled claim reaches this arm,
+            // because HoYoLab answers the second sign request with -5003. Both
+            // claims then return `Ok` with `info.is_signed` set. Callers check
+            // that field rather than `success`, so claiming needs no lock.
             Err(Error::Client(ClientError::ApiError { code, .. }))
                 if retcode::has_kind(code, RetcodeKind::AlreadyClaimed) =>
             {

@@ -83,6 +83,17 @@ jobs:
         if: steps.changes.outputs.changed == 'true' && matrix.os == 'ubuntu-latest'
         run: just lint-fmt
 
+      - name: Install cargo-shear
+        if: steps.changes.outputs.changed == 'true' && matrix.os == 'ubuntu-latest'
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-shear
+
+      # cargo-shear reads the same manifests and sources on every runner.
+      - name: Check for unused dependencies
+        if: steps.changes.outputs.changed == 'true' && matrix.os == 'ubuntu-latest'
+        run: just lint-deps
+
       # Documentation builds from the same sources on every runner, like
       # rustfmt. It runs in this job to reuse the dependencies Clippy built.
       - name: Run documentation checks

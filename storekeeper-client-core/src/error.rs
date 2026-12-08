@@ -109,7 +109,12 @@ impl ClientError {
     pub fn api_error_code(&self) -> Option<i32> {
         match self {
             Self::ApiError { code, .. } => Some(*code),
-            _ => None,
+            Self::HttpRequest(_)
+            | Self::Deserialize(_)
+            | Self::HttpStatus { .. }
+            | Self::Middleware(_)
+            | Self::AuthenticationFailed(_)
+            | Self::InvalidConfig(_) => None,
         }
     }
 }
