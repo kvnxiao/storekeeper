@@ -4184,8 +4184,6 @@ dependencies = [
  "serde_json",
  "storekeeper-client-hoyolab",
  "storekeeper-core",
- "thiserror 2.0.21",
- "tokio",
  "tracing",
 ]
 
@@ -4198,9 +4196,6 @@ dependencies = [
  "serde_json",
  "storekeeper-client-hoyolab",
  "storekeeper-core",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -4212,8 +4207,6 @@ dependencies = [
  "serde_json",
  "storekeeper-client-kuro",
  "storekeeper-core",
- "thiserror 2.0.21",
- "tokio",
  "tracing",
 ]
 
@@ -4226,9 +4219,6 @@ dependencies = [
  "serde_json",
  "storekeeper-client-hoyolab",
  "storekeeper-core",
- "thiserror 2.0.21",
- "tokio",
- "tracing",
 ]
 
 [[package]]

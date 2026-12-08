@@ -12,9 +12,6 @@ publish.workspace = true
 storekeeper-core.workspace = true
 storekeeper-client-hoyolab.workspace = true
 serde.workspace = true
-thiserror.workspace = true
-tokio.workspace = true
-tracing.workspace = true
 jiff.workspace = true
 
 [dev-dependencies]

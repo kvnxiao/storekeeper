@@ -4,10 +4,9 @@
 //! from the HoYoLab API.
 
 mod client;
-mod error;
 mod resource;
 
+pub use client::NoteResponse;
+pub use client::Zzz;
 pub use client::ZzzClient;
-pub use error::Error;
-pub use error::Result;
 pub use resource::ZzzResource;
