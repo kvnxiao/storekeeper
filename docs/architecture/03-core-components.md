@@ -32,7 +32,7 @@ Each game emits its own update event as soon as it finishes, before the batch co
 
 ## Application State
 
-One lock guards the shared state: cached resources, registries, daily reward status, config and secrets, and notification cooldowns. Multiple readers or one writer, all async.
+One lock guards the shared state: cached resources and each game's fetch status, registries, daily reward status, config and secrets, notification cooldowns, and the games whose credentials a provider is currently rejecting. Multiple readers or one writer, all async.
 
 Three things deliberately sit outside that lock:
 
@@ -68,6 +68,14 @@ Cooldown semantics are the subtle part:
 The checker identifies a resource's kind from the shape of its JSON rather than carrying type information through the erasure boundary. Notification text comes from the shared locale catalog, with durations and clock times formatted for the active locale rather than assembled by hand.
 
 Users can send a preview notification from settings; it uses cached data when available so the preview matches what a real alert would look like.
+
+A rejected credential sends its own notification, separate from resource thresholds:
+
+- The first fetch that a provider rejects for a game starts a rejection streak, a run of rejected fetches for that game, and sends one notification.
+- Later rejections stay quiet until the streak ends: a fetch for the game succeeds, or its credentials change in settings.
+- Streaks are kept in memory only, so a restart while the credentials are still rejected notifies once more.
+
+Resource notifications continue from the last known values while a game's data is stale, because the value derived from the last fetch stays correct unless the user spent the resource in the game.
 
 ## IPC Surface
 

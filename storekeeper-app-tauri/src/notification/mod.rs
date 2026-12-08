@@ -1,7 +1,8 @@
-//! Background notification checker for resource completion alerts.
+//! OS notifications for resource thresholds and rejected credentials.
 //!
-//! Runs on a 60-second timer, reads cached resources from state, and sends
-//! OS notifications when resources are approaching full or have been full.
+//! The resource checker runs on a 60-second timer, reads cached resources from
+//! state, and notifies when resources are approaching full or have been full.
+//! The refresh paths send credential-rejection notifications.
 
 mod checker;
 mod message_builder;
@@ -64,6 +65,14 @@ pub(crate) fn start_notification_checker(app_handle: AppHandle, cancel_token: Ca
             }
         }
     });
+}
+
+/// Sends one notification per game whose credentials the provider just
+/// rejected.
+pub(crate) fn notify_credentials_rejected(app_handle: &AppHandle, game_ids: &[GameId]) {
+    for &game_id in game_ids {
+        checker::send_credentials_rejected_notification(app_handle, game_id);
+    }
 }
 
 /// Checks all cached resources against notification thresholds.

@@ -43,7 +43,7 @@ function cooldown(overrides: Partial<CooldownResource> = {}): CooldownResource {
 }
 
 function resources(type: ResourceType, data: StaminaResource | CooldownResource): AllResources {
-  return { games: { [GameId.GenshinImpact]: [{ type, data }] } };
+  return { games: { [GameId.GenshinImpact]: [{ type, data }] }, lastUpdated: null };
 }
 
 describe("selectResource", () => {
@@ -60,7 +60,12 @@ describe("selectResource", () => {
 
   it("returns null when the game has no resources", () => {
     expect(
-      selectResource({}, GameId.GenshinImpact, GenshinResource.Resin, isStaminaResource),
+      selectResource(
+        { lastUpdated: null },
+        GameId.GenshinImpact,
+        GenshinResource.Resin,
+        isStaminaResource,
+      ),
     ).toBeNull();
   });
 

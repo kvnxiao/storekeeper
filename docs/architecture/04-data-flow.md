@@ -19,13 +19,19 @@ graph LR
     Fetch --> State[Cached state]
 ```
 
-Both entry points share the same fetch path, so they cannot race: whichever claims the refresh flag first runs, and the other is rejected or skipped. Within the fetch, providers run in parallel and games within a provider run in sequence.
+Both entry points share the same fetch path, so they cannot race: whichever claims the refresh flag first runs. A poll that finds a fetch running skips its cycle, and a manual refresh returns the cached resources while the running fetch delivers fresh ones. Within the fetch, providers run in parallel and games within a provider run in sequence.
 
 Two kinds of update reach the frontend. Per-game events arrive as each game completes and let the dashboard fill in progressively; the full update arrives once the batch finishes. Those events are the frontend's only source of snapshots: the command response of a manual refresh is a completion signal only, because responses and events reach the webview over separate channels and either can arrive first.
 
-Every fetch announces itself with a start event, including the polls the user did not trigger, so the UI can show a pending state and refuse a refresh that would only be rejected.
+Every fetch announces itself with a refresh-started event, including the polls the user did not trigger, so the UI can show a pending state and disable its refresh control while a fetch runs.
 
-Failures are per game. A game that errors is logged and skipped, the rest of the batch continues, and the UI keeps showing that game's last known values until a later fetch succeeds. A full refresh keeps those stale values only while the game is still configured; removing a game drops its resources on the next one.
+Failures are per game. A game that errors keeps its last known values, and the rest of the batch continues. The game's fetch status records the failure, classified by what the user can do about it:
+
+- **Credentials rejected:** the user must update the game's credentials.
+- **Temporary:** a network error, rate limit, or server error that the next poll retries.
+- **Unexpected:** any other failure, such as a response the game's API client cannot parse.
+
+A successful fetch records the time of the game's last success and clears the failure. Every fetch, whether a poll or a manual refresh, keeps a game's stale values and status only while the game is still configured; removing a game drops them on the next fetch. See [03-core-components.md](03-core-components.md#notifications) for the notification a credential rejection sends.
 
 ## Startup
 

@@ -162,6 +162,7 @@ export function createCore() {
         resourcesQueryOptions().queryKey,
         (old: AllResources | undefined) => ({
           ...old,
+          lastUpdated: old?.lastUpdated ?? null,
           games: { ...old?.games, [gameId]: data },
         }),
       );

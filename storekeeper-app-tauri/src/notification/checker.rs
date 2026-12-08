@@ -6,9 +6,26 @@ use super::message_builder::resource_display_name;
 use super::resource_extractor::ResourceInfo;
 use crate::i18n;
 use jiff::Timestamp;
+use storekeeper_core::ApiProvider;
 use storekeeper_core::GameId;
 use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
+
+/// Sends a notification that the provider rejected a game's credentials.
+pub(crate) fn send_credentials_rejected_notification(app_handle: &AppHandle, game_id: GameId) {
+    let title = game_display_name(game_id);
+    let body = i18n::t(match game_id.api_provider() {
+        ApiProvider::HoYoLab => "notification_hoyolab_credentials_rejected",
+        ApiProvider::Kuro => "notification_kuro_credentials_rejected",
+    });
+
+    tracing::info!(
+        game = title.as_str(),
+        "Sending credential rejection notification"
+    );
+
+    show(app_handle, &title, &body);
+}
 
 /// Sends a notification for a single resource.
 ///
@@ -40,14 +57,18 @@ pub(crate) fn send_resource_notification(
         "Sending resource notification"
     );
 
-    let result = app_handle
+    show(app_handle, &title, &body)
+}
+
+/// Shows an OS notification and returns whether the OS accepted it.
+fn show(app_handle: &AppHandle, title: &str, body: &str) -> bool {
+    match app_handle
         .notification()
         .builder()
-        .title(&title)
-        .body(&body)
-        .show();
-
-    match result {
+        .title(title)
+        .body(body)
+        .show()
+    {
         Ok(()) => true,
         Err(e) => {
             tracing::warn!(error = %e, "Failed to send notification");

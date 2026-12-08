@@ -202,6 +202,7 @@ describe("getResourceLimitsForGame", () => {
         },
       ],
     },
+    lastUpdated: null,
   };
 
   it("reports max and regen rate for stamina resources", () => {

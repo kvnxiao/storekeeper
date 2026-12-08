@@ -3,7 +3,9 @@
 use crate::clients::create_daily_reward_registry;
 use crate::clients::create_registry;
 use crate::daily_reward_registry::DailyRewardRegistry;
+use crate::fetch_status::GameFetchStatus;
 use crate::notification::NotificationTracker;
+use crate::registry::FetchResults;
 use crate::registry::GameClientRegistry;
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -16,6 +18,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use storekeeper_core::AppConfig;
 use storekeeper_core::ClaimTime;
+use storekeeper_core::FailureKind;
 use storekeeper_core::GameId;
 use storekeeper_core::SecretsConfig;
 use storekeeper_core::ensure_configs_exist;
@@ -36,8 +39,20 @@ pub(crate) struct AllResources {
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub games: HashMap<GameId, serde_json::Value>,
 
+    /// Latest fetch outcome keyed by game ID.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub status: HashMap<GameId, GameFetchStatus>,
+
     /// Last update timestamp.
     pub last_updated: Option<Timestamp>,
+}
+
+/// Cached resources after a refresh, and the games it found newly rejected.
+pub(crate) struct RefreshOutcome {
+    pub resources: AllResources,
+    /// Games whose credentials this refresh rejected outside a rejection
+    /// streak.
+    pub newly_rejected: Vec<GameId>,
 }
 
 /// All daily reward status from all games.
@@ -52,23 +67,73 @@ pub(crate) struct AllDailyRewardStatus {
     pub last_checked: Option<Timestamp>,
 }
 
-/// Merges freshly fetched games over the previously cached ones.
+/// Records one refresh's fetch results in the cached resources.
 ///
-/// A game whose fetch failed is absent from `fetched` and keeps its last known
-/// values, so one failing provider does not blank its cards. A game that is no
-/// longer configured is dropped instead of lingering as a resource nothing
-/// refreshes.
-fn merge_game_resources(
-    previous: HashMap<GameId, serde_json::Value>,
-    fetched: HashMap<GameId, serde_json::Value>,
+/// - A success replaces the game's values and records the success time.
+/// - A failure keeps the game's last known values, so one failing provider does
+///   not blank its cards, and records the failure.
+/// - A game that is not configured is dropped instead of lingering as a
+///   resource nothing refreshes.
+fn record_fetch_results(
+    resources: &mut AllResources,
+    results: FetchResults,
     configured: &HashSet<GameId>,
-) -> HashMap<GameId, serde_json::Value> {
-    let mut games: HashMap<GameId, serde_json::Value> = previous
-        .into_iter()
-        .filter(|(game_id, _)| configured.contains(game_id))
-        .collect();
-    games.extend(fetched);
-    games
+    now: Timestamp,
+) {
+    resources
+        .games
+        .retain(|game_id, _| configured.contains(game_id));
+    resources
+        .status
+        .retain(|game_id, _| configured.contains(game_id));
+    resources.last_updated = Some(now);
+
+    for (game_id, result) in results {
+        if !configured.contains(&game_id) {
+            continue;
+        }
+        let status = resources.status.entry(game_id).or_default();
+        match result {
+            Ok(data) => {
+                resources.games.insert(game_id, data);
+                status.last_success = Some(now);
+                status.last_error = None;
+            }
+            Err(failure) => status.last_error = Some(failure),
+        }
+    }
+}
+
+/// Updates each game's credential-rejection streak from one refresh's results.
+///
+/// - A success ends the game's streak.
+/// - A credential rejection starts a streak unless one is running.
+/// - Any other failure leaves the streak unchanged.
+/// - A game that is not configured loses its streak.
+///
+/// Returns the games whose streak this refresh started.
+fn update_rejection_streaks(
+    rejected_credentials: &mut HashSet<GameId>,
+    results: &FetchResults,
+    configured: &HashSet<GameId>,
+) -> Vec<GameId> {
+    rejected_credentials.retain(|game_id| configured.contains(game_id));
+
+    let mut started = Vec::new();
+    for (&game_id, result) in results {
+        match result {
+            Ok(_) => {
+                rejected_credentials.remove(&game_id);
+            }
+            Err(failure) if failure.kind == FailureKind::CredentialsRejected => {
+                if configured.contains(&game_id) && rejected_credentials.insert(game_id) {
+                    started.push(game_id);
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    started
 }
 
 /// Inner state data protected by `RwLock`.
@@ -94,6 +159,11 @@ pub(crate) struct StateData {
 
     /// Notification cooldown tracker.
     pub notification_tracker: NotificationTracker,
+
+    /// Games in a credential-rejection streak. The streak starts at the first
+    /// rejection and ends when a fetch succeeds or the game's credentials
+    /// change.
+    pub rejected_credentials: HashSet<GameId>,
 }
 
 /// Application state wrapper.
@@ -155,6 +225,7 @@ impl AppState {
                 config,
                 secrets,
                 notification_tracker: NotificationTracker::default(),
+                rejected_credentials: HashSet::new(),
             })),
             refreshing: Arc::new(AtomicBool::new(false)),
             scheduler_notify: Arc::new(Notify::new()),
@@ -166,12 +237,6 @@ impl AppState {
     pub(crate) async fn get_resources(&self) -> AllResources {
         let state = self.inner.read().await;
         state.resources.clone()
-    }
-
-    /// Updates the resources.
-    pub(crate) async fn set_resources(&self, resources: AllResources) {
-        let mut state = self.inner.write().await;
-        state.resources = resources;
     }
 
     /// Attempts to mark refresh as started.
@@ -201,27 +266,56 @@ impl AppState {
         Arc::clone(&self.scheduler_notify)
     }
 
-    /// Fetches every configured game client and merges the results into the
+    /// Fetches every configured game client and records the results in the
     /// cached resources.
     ///
     /// Emits per-game update events via the app handle as each game completes.
     pub(crate) async fn refresh_all_resources(
         &self,
         app_handle: &tauri::AppHandle,
-    ) -> AllResources {
-        let registry = {
-            let state = self.inner.read().await;
-            Arc::clone(&state.registry)
-        };
-        let fetched = registry.fetch_all(app_handle).await;
+    ) -> RefreshOutcome {
+        let registry = self.registry().await;
+        let results = registry.fetch_all(app_handle).await;
+        self.record_fetch_results(&registry, results).await
+    }
 
-        let mut state = self.inner.write().await;
-        let previous = std::mem::take(&mut state.resources.games);
-        state.resources = AllResources {
-            games: merge_game_resources(previous, fetched, &registry.game_ids()),
-            last_updated: Some(Timestamp::now()),
+    /// Fetches a subset of configured game clients and records the results in
+    /// the cached resources.
+    pub(crate) async fn refresh_resources_for_games(
+        &self,
+        game_ids: &HashSet<GameId>,
+        app_handle: &tauri::AppHandle,
+    ) -> RefreshOutcome {
+        let registry = self.registry().await;
+        let results = registry.fetch_for_games(game_ids, app_handle).await;
+        self.record_fetch_results(&registry, results).await
+    }
+
+    async fn registry(&self) -> Arc<GameClientRegistry> {
+        Arc::clone(&self.inner.read().await.registry)
+    }
+
+    async fn record_fetch_results(
+        &self,
+        registry: &Arc<GameClientRegistry>,
+        results: FetchResults,
+    ) -> RefreshOutcome {
+        let mut guard = self.inner.write().await;
+        let state = &mut *guard;
+        let configured = state.registry.game_ids();
+        // If a settings save replaced the registry during the fetch, these
+        // results used the previous credentials and must not start or end a
+        // rejection streak.
+        let newly_rejected = if Arc::ptr_eq(&state.registry, registry) {
+            update_rejection_streaks(&mut state.rejected_credentials, &results, &configured)
+        } else {
+            Vec::new()
         };
-        state.resources.clone()
+        record_fetch_results(&mut state.resources, results, &configured, Timestamp::now());
+        RefreshOutcome {
+            resources: state.resources.clone(),
+            newly_rejected,
+        }
     }
 
     /// Subscribes to the configured poll interval, in seconds.
@@ -366,19 +460,6 @@ impl AppState {
             && state.daily_reward_registry.has_game(game_id)
     }
 
-    /// Fetches resources from a subset of configured game clients.
-    pub(crate) async fn fetch_resources_for_games(
-        &self,
-        game_ids: &HashSet<GameId>,
-        app_handle: &tauri::AppHandle,
-    ) -> HashMap<GameId, serde_json::Value> {
-        let registry = {
-            let state = self.inner.read().await;
-            Arc::clone(&state.registry)
-        };
-        registry.fetch_for_games(game_ids, app_handle).await
-    }
-
     /// Fetches daily reward status from a subset of configured games.
     pub(crate) async fn fetch_daily_reward_status_for_games(
         &self,
@@ -442,6 +523,7 @@ impl Default for AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fetch_status::FetchFailure;
 
     fn resources(entries: &[(GameId, &str)]) -> HashMap<GameId, serde_json::Value> {
         entries
@@ -450,50 +532,175 @@ mod tests {
             .collect()
     }
 
+    fn failure(kind: FailureKind) -> FetchFailure {
+        FetchFailure {
+            kind,
+            message: "fetch failed".to_string(),
+            at: Timestamp::UNIX_EPOCH,
+        }
+    }
+
+    fn cached(entries: &[(GameId, &str)]) -> AllResources {
+        AllResources {
+            games: resources(entries),
+            ..AllResources::default()
+        }
+    }
+
+    fn record(
+        resources: &mut AllResources,
+        rejected: &mut HashSet<GameId>,
+        results: Vec<(GameId, Result<serde_json::Value, FetchFailure>)>,
+    ) -> Vec<GameId> {
+        let results: FetchResults = results.into_iter().collect();
+        let configured = GameId::all().iter().copied().collect();
+        let started = update_rejection_streaks(rejected, &results, &configured);
+        record_fetch_results(resources, results, &configured, Timestamp::UNIX_EPOCH);
+        started
+    }
+
     #[test]
-    fn merge_keeps_a_game_that_failed_to_fetch() {
-        let merged = merge_game_resources(
-            resources(&[
-                (GameId::GenshinImpact, "cached"),
-                (GameId::HonkaiStarRail, "cached"),
-            ]),
-            resources(&[(GameId::HonkaiStarRail, "fresh")]),
-            &HashSet::from([GameId::GenshinImpact, GameId::HonkaiStarRail]),
+    fn a_failed_fetch_keeps_the_last_values_and_records_the_failure() {
+        let mut resources = cached(&[(GameId::GenshinImpact, "cached")]);
+
+        record(
+            &mut resources,
+            &mut HashSet::new(),
+            vec![(GameId::GenshinImpact, Err(failure(FailureKind::Temporary)))],
         );
 
         assert_eq!(
-            merged,
-            resources(&[
-                (GameId::GenshinImpact, "cached"),
-                (GameId::HonkaiStarRail, "fresh"),
-            ]),
-            "a game missing from the fetch should keep its last known values"
+            resources.games,
+            self::resources(&[(GameId::GenshinImpact, "cached")])
+        );
+        assert_eq!(
+            resources.status[&GameId::GenshinImpact],
+            GameFetchStatus {
+                last_success: None,
+                last_error: Some(failure(FailureKind::Temporary)),
+            }
         );
     }
 
     #[test]
-    fn merge_drops_a_game_that_is_no_longer_configured() {
-        let merged = merge_game_resources(
-            resources(&[
-                (GameId::GenshinImpact, "cached"),
-                (GameId::HonkaiStarRail, "cached"),
-            ]),
-            HashMap::new(),
-            &HashSet::from([GameId::GenshinImpact]),
+    fn a_successful_fetch_replaces_the_values_and_clears_the_failure() {
+        let mut resources = cached(&[(GameId::GenshinImpact, "cached")]);
+        let mut rejected = HashSet::new();
+        record(
+            &mut resources,
+            &mut rejected,
+            vec![(GameId::GenshinImpact, Err(failure(FailureKind::Temporary)))],
         );
 
-        assert_eq!(merged, resources(&[(GameId::GenshinImpact, "cached")]));
+        record(
+            &mut resources,
+            &mut rejected,
+            vec![(
+                GameId::GenshinImpact,
+                Ok(serde_json::json!([{ "type": "fresh" }])),
+            )],
+        );
+
+        assert_eq!(
+            resources.games,
+            self::resources(&[(GameId::GenshinImpact, "fresh")])
+        );
+        assert_eq!(
+            resources.status[&GameId::GenshinImpact],
+            GameFetchStatus {
+                last_success: Some(Timestamp::UNIX_EPOCH),
+                last_error: None,
+            }
+        );
+        assert_eq!(resources.last_updated, Some(Timestamp::UNIX_EPOCH));
     }
 
     #[test]
-    fn merge_adds_a_newly_configured_game() {
-        let merged = merge_game_resources(
-            HashMap::new(),
-            resources(&[(GameId::ZenlessZoneZero, "fresh")]),
-            &HashSet::from([GameId::ZenlessZoneZero]),
-        );
+    fn a_game_that_is_no_longer_configured_is_dropped() {
+        let mut resources = cached(&[
+            (GameId::GenshinImpact, "cached"),
+            (GameId::HonkaiStarRail, "cached"),
+        ]);
+        resources
+            .status
+            .insert(GameId::HonkaiStarRail, GameFetchStatus::default());
+        let mut rejected = HashSet::from([GameId::HonkaiStarRail]);
 
-        assert_eq!(merged, resources(&[(GameId::ZenlessZoneZero, "fresh")]));
+        let configured = HashSet::from([GameId::GenshinImpact]);
+        let results = HashMap::from([(
+            GameId::HonkaiStarRail,
+            Err(failure(FailureKind::CredentialsRejected)),
+        )]);
+
+        let started = update_rejection_streaks(&mut rejected, &results, &configured);
+        record_fetch_results(&mut resources, results, &configured, Timestamp::UNIX_EPOCH);
+
+        assert_eq!(
+            resources.games,
+            self::resources(&[(GameId::GenshinImpact, "cached")])
+        );
+        assert!(resources.status.is_empty());
+        assert!(rejected.is_empty());
+        assert_eq!(started, Vec::<GameId>::new());
+    }
+
+    #[test]
+    fn a_rejection_is_reported_once_per_streak() {
+        let mut resources = AllResources::default();
+        let mut rejected = HashSet::new();
+        let rejection = || {
+            vec![(
+                GameId::WutheringWaves,
+                Err(failure(FailureKind::CredentialsRejected)),
+            )]
+        };
+
+        let first = record(&mut resources, &mut rejected, rejection());
+        let temporary = record(
+            &mut resources,
+            &mut rejected,
+            vec![(GameId::WutheringWaves, Err(failure(FailureKind::Temporary)))],
+        );
+        let repeated = record(&mut resources, &mut rejected, rejection());
+
+        assert_eq!(first, vec![GameId::WutheringWaves]);
+        assert_eq!(temporary, Vec::<GameId>::new());
+        assert_eq!(
+            repeated,
+            Vec::<GameId>::new(),
+            "the streak continues through a temporary failure"
+        );
+    }
+
+    #[test]
+    fn a_success_ends_the_rejection_streak() {
+        let mut resources = AllResources::default();
+        let mut rejected = HashSet::new();
+        let rejection = || {
+            vec![(
+                GameId::WutheringWaves,
+                Err(failure(FailureKind::CredentialsRejected)),
+            )]
+        };
+
+        record(&mut resources, &mut rejected, rejection());
+        record(
+            &mut resources,
+            &mut rejected,
+            vec![(GameId::WutheringWaves, Ok(serde_json::json!([])))],
+        );
+        let after_success = record(&mut resources, &mut rejected, rejection());
+
+        assert_eq!(after_success, vec![GameId::WutheringWaves]);
+    }
+
+    #[test]
+    fn all_resources_omits_an_empty_status_map() {
+        let v = serde_json::to_value(AllResources::default()).expect("serialize");
+        assert!(
+            v.get("status").is_none(),
+            "empty status map should be skipped"
+        );
     }
 
     #[test]

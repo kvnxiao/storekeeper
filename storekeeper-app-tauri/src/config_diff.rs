@@ -53,6 +53,10 @@ pub(crate) struct ConfigDiff {
 
     /// Games whose notification cooldowns should be reset.
     pub games_to_reset_notifications: HashSet<GameId>,
+
+    /// Games whose provider credentials changed; non-empty only when
+    /// `needs_registry_rebuild` is set.
+    pub games_with_new_credentials: HashSet<GameId>,
 }
 
 impl ConfigDiff {
@@ -111,6 +115,8 @@ pub(crate) fn compute(
         games_to_reset_notifications.extend(change.game_to_reset_notifications);
     }
 
+    let mut games_with_new_credentials = HashSet::new();
+
     // A secrets change invalidates every game under that provider.
     if old_secrets.hoyolab != new_secrets.hoyolab {
         needs_registry_rebuild = true;
@@ -119,6 +125,7 @@ pub(crate) fn compute(
             GameId::HonkaiStarRail,
             GameId::ZenlessZoneZero,
         ] {
+            games_with_new_credentials.insert(game_id);
             if new_config.games.is_enabled(game_id) {
                 games_to_refresh.insert(game_id);
             }
@@ -127,6 +134,7 @@ pub(crate) fn compute(
 
     if old_secrets.kuro != new_secrets.kuro {
         needs_registry_rebuild = true;
+        games_with_new_credentials.insert(GameId::WutheringWaves);
         if new_config.games.is_enabled(GameId::WutheringWaves) {
             games_to_refresh.insert(GameId::WutheringWaves);
         }
@@ -137,6 +145,7 @@ pub(crate) fn compute(
         needs_registry_rebuild,
         games_to_refresh,
         games_to_reset_notifications,
+        games_with_new_credentials,
     }
 }
 
@@ -485,6 +494,15 @@ mod tests {
         assert!(diff.needs_registry_rebuild);
         assert!(diff.games_to_refresh.contains(&GameId::GenshinImpact));
         assert!(!diff.games_to_refresh.contains(&GameId::HonkaiStarRail));
+        assert_eq!(
+            diff.games_with_new_credentials,
+            HashSet::from([
+                GameId::GenshinImpact,
+                GameId::HonkaiStarRail,
+                GameId::ZenlessZoneZero,
+            ]),
+            "new credentials apply to every HoYoLab game, enabled or not"
+        );
     }
 
     #[test]
@@ -504,6 +522,10 @@ mod tests {
 
         assert!(diff.needs_registry_rebuild);
         assert!(diff.games_to_refresh.contains(&GameId::WutheringWaves));
+        assert_eq!(
+            diff.games_with_new_credentials,
+            HashSet::from([GameId::WutheringWaves])
+        );
     }
 
     #[test]

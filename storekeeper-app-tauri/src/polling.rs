@@ -4,6 +4,7 @@ use crate::events::AppEvent;
 use crate::notification;
 use crate::state::AllResources;
 use crate::state::AppState;
+use crate::state::RefreshOutcome;
 use jiff::Timestamp;
 use std::collections::HashSet;
 use std::time::Duration;
@@ -149,7 +150,11 @@ async fn do_refresh(app_handle: &AppHandle) -> AllResources {
 
     tracing::debug!("Fetching resources from all game clients");
 
-    let resources = state.refresh_all_resources(app_handle).await;
+    let RefreshOutcome {
+        resources,
+        newly_rejected,
+    } = state.refresh_all_resources(app_handle).await;
+    notification::notify_credentials_rejected(app_handle, &newly_rejected);
 
     if let Err(e) = app_handle.emit(AppEvent::ResourcesUpdated.as_str(), &resources) {
         tracing::warn!(error = %e, "Failed to emit ResourcesUpdated event");
@@ -168,35 +173,38 @@ async fn do_refresh(app_handle: &AppHandle) -> AllResources {
 
 /// Manually triggers a resource refresh.
 ///
-/// This is called by the refresh command and tray menu action.
-pub(crate) async fn refresh_now(app_handle: &AppHandle) -> Result<AllResources, RefreshInProgress> {
+/// This is called by the refresh command and tray menu action. When a refresh
+/// is already running, returns the cached resources; the running refresh
+/// emits the fresh ones when it finishes.
+pub(crate) async fn refresh_now(app_handle: &AppHandle) -> AllResources {
     tracing::info!("Manual refresh requested");
     let state = app_handle.state::<AppState>();
 
     let Some(_refresh_guard) = try_acquire_refresh(&state) else {
-        tracing::debug!("Refresh already in progress, rejecting manual refresh");
-        return Err(RefreshInProgress);
+        tracing::debug!("Refresh already in progress, returning cached resources");
+        return state.get_resources().await;
     };
 
     if !state.has_clients().await {
         tracing::debug!("No game clients configured, returning empty resources");
         let mut resources = state.get_resources().await;
         resources.last_updated = Some(Timestamp::now());
-        return Ok(resources);
+        return resources;
     }
 
     let resources = do_refresh(app_handle).await;
 
     tracing::info!("Manual refresh completed");
 
-    Ok(resources)
+    resources
 }
 
 /// Refreshes resources and daily reward status for a specific set of games.
 ///
-/// Merges the fetched results into the existing cached state rather than
-/// replacing it entirely. This is used by the config reload path to only
-/// fetch games whose configuration actually changed.
+/// Records the fetched results in the cached state the same way a full
+/// refresh does, including fetch status and credential-rejection streaks, but
+/// fetches only the given games. This is used by the config reload path to
+/// only fetch games whose configuration actually changed.
 pub(crate) async fn refresh_games(
     app_handle: &AppHandle,
     game_ids: &HashSet<GameId>,
@@ -213,15 +221,14 @@ pub(crate) async fn refresh_games(
         tracing::warn!(error = %e, "Failed to emit RefreshStarted event");
     }
 
-    let new_resources = state.fetch_resources_for_games(game_ids, app_handle).await;
+    let RefreshOutcome {
+        resources,
+        newly_rejected,
+    } = state
+        .refresh_resources_for_games(game_ids, app_handle)
+        .await;
+    notification::notify_credentials_rejected(app_handle, &newly_rejected);
     let new_daily_status = state.fetch_daily_reward_status_for_games(game_ids).await;
-
-    let mut resources = state.get_resources().await;
-    for (game_id, data) in new_resources {
-        resources.games.insert(game_id, data);
-    }
-    resources.last_updated = Some(Timestamp::now());
-    state.set_resources(resources.clone()).await;
 
     let mut daily_status = state.get_daily_reward_status().await;
     for (game_id, data) in new_daily_status {
