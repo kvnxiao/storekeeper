@@ -1,12 +1,10 @@
-//! Honkai: Star Rail game client implementation.
+//! Honkai: Star Rail note endpoint and resource mapping.
 
-use crate::error::Error;
-use crate::error::Result;
 use crate::resource::HsrResource;
 use jiff::Timestamp;
 use serde::Deserialize;
-use storekeeper_client_hoyolab::HoyolabClient;
-use storekeeper_core::GameClient;
+use storekeeper_client_hoyolab::HoyolabGame;
+use storekeeper_client_hoyolab::HoyolabGameClient;
 use storekeeper_core::GameId;
 use storekeeper_core::Region;
 use storekeeper_core::StaminaResource;
@@ -17,78 +15,39 @@ const POWER_REGEN_SECONDS: u32 = 360;
 
 /// API response structure for HSR note.
 #[derive(Debug, Deserialize)]
-struct NoteResponse {
+pub struct NoteResponse {
     current_stamina: u32,
     max_stamina: u32,
     /// Seconds until the power is full.
     stamina_recover_time: u64,
 }
 
+/// Honkai: Star Rail as a [`HoyolabGame`].
+#[derive(Debug, Clone, Copy)]
+pub struct Hsr;
+
 /// Honkai: Star Rail game client.
-#[derive(Debug, Clone)]
-pub struct HsrClient {
-    hoyolab: HoyolabClient,
-    uid: String,
-    region: Region,
-}
+pub type HsrClient = HoyolabGameClient<Hsr>;
 
-impl HsrClient {
-    /// Creates a new HSR client using a shared `HoyolabClient`.
-    #[must_use]
-    pub fn new(hoyolab: HoyolabClient, uid: impl Into<String>, region: Region) -> Self {
-        Self {
-            hoyolab,
-            uid: uid.into(),
-            region,
-        }
-    }
-
-    /// Fetches the note data from the API.
-    async fn fetch_note(&self) -> Result<NoteResponse> {
-        tracing::debug!(uid = %self.uid, region = ?self.region, "Fetching HSR note");
-        let url = format!(
-            "https://bbs-api-os.hoyolab.com/game_record/hkrpg/api/note?server={}&role_id={}",
-            self.region.hsr_region()?,
-            self.uid
-        );
-
-        self.hoyolab.get(&url).await
-    }
-}
-
-fn build_resources(note: &NoteResponse, now: Timestamp) -> Vec<HsrResource> {
-    vec![HsrResource::TrailblazePower(StaminaResource::new(
-        note.current_stamina,
-        note.max_stamina,
-        seconds_after(now, note.stamina_recover_time),
-        POWER_REGEN_SECONDS,
-    ))]
-}
-
-impl GameClient for HsrClient {
+impl HoyolabGame for Hsr {
+    const GAME_ID: GameId = GameId::HonkaiStarRail;
+    type Note = NoteResponse;
     type Resource = HsrResource;
-    type Error = Error;
 
-    fn game_id(&self) -> GameId {
-        GameId::HonkaiStarRail
+    fn note_url(region: Region, uid: &str) -> storekeeper_client_hoyolab::Result<String> {
+        Ok(format!(
+            "https://bbs-api-os.hoyolab.com/game_record/hkrpg/api/note?server={}&role_id={uid}",
+            region.hsr_region()?
+        ))
     }
 
-    async fn fetch_resources(&self) -> Result<Vec<Self::Resource>> {
-        tracing::info!(game = "Honkai: Star Rail", "Fetching game resources");
-        let note = self.fetch_note().await?;
-        let resources = build_resources(&note, Timestamp::now());
-
-        tracing::info!(
-            trailblaze_power = note.current_stamina,
-            max_power = note.max_stamina,
-            "HSR resources fetched successfully"
-        );
-
-        Ok(resources)
-    }
-
-    async fn is_authenticated(&self) -> Result<bool> {
-        self.hoyolab.check_auth().await
+    fn build_resources(note: &NoteResponse, now: Timestamp) -> Vec<HsrResource> {
+        vec![HsrResource::TrailblazePower(StaminaResource::new(
+            note.current_stamina,
+            note.max_stamina,
+            seconds_after(now, note.stamina_recover_time),
+            POWER_REGEN_SECONDS,
+        ))]
     }
 }
 
@@ -113,7 +72,7 @@ mod tests {
             "stamina_recover_time": 21_600,
         }));
 
-        let resources = build_resources(&note, at("2026-01-01T00:00:00Z"));
+        let resources = Hsr::build_resources(&note, at("2026-01-01T00:00:00Z"));
 
         assert_eq!(
             resources,
@@ -134,7 +93,7 @@ mod tests {
             "stamina_recover_time": 0,
         }));
 
-        let resources = build_resources(&note, at("2026-01-01T00:00:00Z"));
+        let resources = Hsr::build_resources(&note, at("2026-01-01T00:00:00Z"));
 
         assert_eq!(
             resources,
@@ -144,6 +103,16 @@ mod tests {
                 at("2026-01-01T00:00:00Z"),
                 360,
             ))]
+        );
+    }
+
+    #[test]
+    fn note_url_names_the_server_and_player() {
+        let url = Hsr::note_url(Region::America, "600000001").expect("America has an HSR server");
+
+        assert_eq!(
+            url,
+            "https://bbs-api-os.hoyolab.com/game_record/hkrpg/api/note?server=prod_official_usa&role_id=600000001"
         );
     }
 }

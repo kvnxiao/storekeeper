@@ -4,10 +4,9 @@
 //! from the HoYoLab API.
 
 mod client;
-mod error;
 mod resource;
 
+pub use client::DailyNoteResponse;
+pub use client::Genshin;
 pub use client::GenshinClient;
-pub use error::Error;
-pub use error::Result;
 pub use resource::GenshinResource;

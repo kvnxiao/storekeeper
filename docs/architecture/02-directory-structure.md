@@ -8,7 +8,7 @@ storekeeper/
 ├── storekeeper-client-core/       # HTTP infrastructure with retry
 ├── storekeeper-client-hoyolab/    # HoYoLab API client (Genshin, HSR, ZZZ)
 ├── storekeeper-client-kuro/       # Kuro Games API client (Wuthering Waves)
-├── storekeeper-game-genshin/      # Per-game GameClient implementations
+├── storekeeper-game-genshin/      # Per-game API responses and resource mapping
 ├── storekeeper-game-hsr/
 ├── storekeeper-game-zzz/
 ├── storekeeper-game-wuwa/
@@ -64,11 +64,11 @@ graph TD
 |---|---|
 | `storekeeper-core` | Game and daily reward traits, resource and identifier types, config and secrets types with their TOML handling |
 | `storekeeper-client-core` | HTTP client construction, retry and backoff policy, shared API response handling |
-| `storekeeper-client-hoyolab`, `storekeeper-client-kuro` | Provider authentication and request signing, provider-specific errors |
+| `storekeeper-client-hoyolab`, `storekeeper-client-kuro` | Provider authentication and request signing, provider-specific errors; for HoYoLab, the game client that every HoYoLab game shares |
 | `storekeeper-game-*` | One game's API responses, its mapping into shared resource types, its resource enum |
 | `storekeeper-app-tauri` | Registries, application state, background tasks (polling, scheduled claims, notifications), IPC commands and events, tray, backend i18n |
 
-Game crates share an identical shape (client, resource enum, errors), which is what makes adding a game mechanical.
+Game crates share one shape: a resource enum, and a client module that maps the API response with `build_resources(response, now)`. A HoYoLab game's client module only supplies its game identifier, endpoint, response type, and mapping to the shared HoYoLab game client, which is what makes adding a game mechanical.
 
 ## Shared Locales
 

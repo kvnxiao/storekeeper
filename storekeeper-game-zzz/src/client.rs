@@ -1,12 +1,10 @@
-//! Zenless Zone Zero game client implementation.
+//! Zenless Zone Zero note endpoint and resource mapping.
 
-use crate::error::Error;
-use crate::error::Result;
 use crate::resource::ZzzResource;
 use jiff::Timestamp;
 use serde::Deserialize;
-use storekeeper_client_hoyolab::HoyolabClient;
-use storekeeper_core::GameClient;
+use storekeeper_client_hoyolab::HoyolabGame;
+use storekeeper_client_hoyolab::HoyolabGameClient;
 use storekeeper_core::GameId;
 use storekeeper_core::Region;
 use storekeeper_core::StaminaResource;
@@ -17,7 +15,7 @@ const BATTERY_REGEN_SECONDS: u32 = 360;
 
 /// API response structure for ZZZ note.
 #[derive(Debug, Deserialize)]
-struct NoteResponse {
+pub struct NoteResponse {
     energy: EnergyInfo,
 }
 
@@ -34,71 +32,32 @@ struct EnergyProgress {
     max: u32,
 }
 
+/// Zenless Zone Zero as a [`HoyolabGame`].
+#[derive(Debug, Clone, Copy)]
+pub struct Zzz;
+
 /// Zenless Zone Zero game client.
-#[derive(Debug, Clone)]
-pub struct ZzzClient {
-    hoyolab: HoyolabClient,
-    uid: String,
-    region: Region,
-}
+pub type ZzzClient = HoyolabGameClient<Zzz>;
 
-impl ZzzClient {
-    /// Creates a new ZZZ client using a shared `HoyolabClient`.
-    #[must_use]
-    pub fn new(hoyolab: HoyolabClient, uid: impl Into<String>, region: Region) -> Self {
-        Self {
-            hoyolab,
-            uid: uid.into(),
-            region,
-        }
-    }
-
-    /// Fetches the note data from the API.
-    async fn fetch_note(&self) -> Result<NoteResponse> {
-        tracing::debug!(uid = %self.uid, region = ?self.region, "Fetching ZZZ note");
-        let url = format!(
-            "https://sg-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?server={}&role_id={}",
-            self.region.zzz_region()?,
-            self.uid
-        );
-
-        self.hoyolab.get(&url).await
-    }
-}
-
-fn build_resources(note: &NoteResponse, now: Timestamp) -> Vec<ZzzResource> {
-    vec![ZzzResource::Battery(StaminaResource::new(
-        note.energy.progress.current,
-        note.energy.progress.max,
-        seconds_after(now, note.energy.restore),
-        BATTERY_REGEN_SECONDS,
-    ))]
-}
-
-impl GameClient for ZzzClient {
+impl HoyolabGame for Zzz {
+    const GAME_ID: GameId = GameId::ZenlessZoneZero;
+    type Note = NoteResponse;
     type Resource = ZzzResource;
-    type Error = Error;
 
-    fn game_id(&self) -> GameId {
-        GameId::ZenlessZoneZero
+    fn note_url(region: Region, uid: &str) -> storekeeper_client_hoyolab::Result<String> {
+        Ok(format!(
+            "https://sg-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?server={}&role_id={uid}",
+            region.zzz_region()?
+        ))
     }
 
-    async fn fetch_resources(&self) -> Result<Vec<Self::Resource>> {
-        tracing::info!(game = "Zenless Zone Zero", "Fetching game resources");
-        let note = self.fetch_note().await?;
-        let resources = build_resources(&note, Timestamp::now());
-
-        tracing::info!(
-            battery = note.energy.progress.current,
-            max_battery = note.energy.progress.max,
-            "ZZZ resources fetched successfully"
-        );
-
-        Ok(resources)
-    }
-
-    async fn is_authenticated(&self) -> Result<bool> {
-        self.hoyolab.check_auth().await
+    fn build_resources(note: &NoteResponse, now: Timestamp) -> Vec<ZzzResource> {
+        vec![ZzzResource::Battery(StaminaResource::new(
+            note.energy.progress.current,
+            note.energy.progress.max,
+            seconds_after(now, note.energy.restore),
+            BATTERY_REGEN_SECONDS,
+        ))]
     }
 }
 
@@ -124,7 +83,7 @@ mod tests {
             },
         }));
 
-        let resources = build_resources(&note, at("2026-01-01T00:00:00Z"));
+        let resources = Zzz::build_resources(&note, at("2026-01-01T00:00:00Z"));
 
         assert_eq!(
             resources,
@@ -146,7 +105,7 @@ mod tests {
             },
         }));
 
-        let resources = build_resources(&note, at("2026-01-01T00:00:00Z"));
+        let resources = Zzz::build_resources(&note, at("2026-01-01T00:00:00Z"));
 
         assert_eq!(
             resources,
@@ -156,6 +115,16 @@ mod tests {
                 at("2026-01-01T00:00:00Z"),
                 360,
             ))]
+        );
+    }
+
+    #[test]
+    fn note_url_names_the_server_and_player() {
+        let url = Zzz::note_url(Region::America, "1000000001").expect("America has a ZZZ server");
+
+        assert_eq!(
+            url,
+            "https://sg-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?server=prod_gf_us&role_id=1000000001"
         );
     }
 }

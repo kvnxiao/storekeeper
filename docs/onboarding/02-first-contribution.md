@@ -8,7 +8,9 @@ Adding a game for an existing provider changes both the backend and the frontend
 
 **Backend**
 
-1. **New crate**: `storekeeper-game-{name}`, added to the workspace members. Copy the structure of an existing game crate: client, resource enum, errors.
+1. **New crate**: `storekeeper-game-{name}`, added to the workspace members, with a client module and a resource enum.
+   - A HoYoLab game implements `HoyolabGame` from `storekeeper-client-hoyolab` on a unit type: its game identifier, its note URL for a region, its response type, and `build_resources`. The crate exports the unit type, the response type, and a `{Game}Client` alias for `HoyolabGameClient<{Game}>`, as `storekeeper-game-hsr` does. The response type must be public because the trait names it.
+   - A game from another provider implements `GameClient` from `storekeeper-core` itself, as `storekeeper-game-wuwa` does.
 2. **API client**: if the provider is new, add a `storekeeper-client-{provider}` crate for authentication and requests. Otherwise reuse the existing provider client. A new provider also needs these additions to shared code:
    - Add a `failure_kind` method to its error type that returns whether a failure means rejected credentials, a temporary problem, or something unexpected (see [04-data-flow.md](../architecture/04-data-flow.md)). Then add a branch for that error type in `storekeeper-app-tauri/src/fetch_status.rs`; without it, every failure from the provider is reported as unexpected.
    - Add the provider's games to the credential-change handling in `storekeeper-app-tauri/src/config_diff.rs`, so saving new credentials allows a new rejected-credentials notification.

@@ -1,12 +1,15 @@
 //! HoYoLab API client for Storekeeper.
 //!
 //! This crate provides a shared HTTP client for interacting with the HoYoLab
-//! API, used by Genshin Impact, Honkai: Star Rail, and Zenless Zone Zero.
+//! API, used by Genshin Impact, Honkai: Star Rail, and Zenless Zone Zero. Each
+//! of those games implements [`HoyolabGame`], and [`HoyolabGameClient`] fetches
+//! and maps its resources.
 
 mod client;
 mod daily_reward;
 mod ds;
 mod error;
+mod game_client;
 mod retcode;
 #[cfg(test)]
 mod test_support;
@@ -22,4 +25,6 @@ pub use ds::generate_dynamic_secret_overseas;
 pub use error::ClientError;
 pub use error::Error;
 pub use error::Result;
+pub use game_client::HoyolabGame;
+pub use game_client::HoyolabGameClient;
 pub use reqwest::Method;
