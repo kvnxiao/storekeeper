@@ -97,7 +97,16 @@ export default defineConfig({
       curly: ["error", "all"],
       "unicorn/prefer-array-find": "error",
       // Every rule eslint-plugin-solid's TypeScript preset enables, promoted to
-      // error. The preset's remaining rules stay off.
+      // error, plus prefer-show and no-array-handlers. The preset's other rules
+      // stay off:
+      // - prefer-classlist: deprecated in the plugin, and Solid 2.0 removes the
+      //   classList prop. It reports a cn({...}) call that classList could
+      //   replace, but a boolean map cannot resolve Tailwind class conflicts
+      //   the way cn (tailwind-merge) does.
+      // - no-proxy-apis: reports APIs that need ES6 Proxy, for environments
+      //   without it. The app ships to WebView2 and uses solid-js/store.
+      // - no-unknown-namespaces: the TypeScript preset disables it because
+      //   TypeScript already rejects unknown JSX namespaces.
       "solid/components-return-once": "error",
       "solid/event-handlers": "error",
       "solid/imports": "error",
@@ -105,18 +114,27 @@ export default defineConfig({
       "solid/jsx-no-script-url": "error",
       "solid/jsx-no-undef": ["error", { typescriptEnabled: true }],
       "solid/jsx-uses-vars": "error",
+      // Checks DOM elements only, so an array handler on a component prop such
+      // as <ButtonLink onClick={[fn, arg]} /> is not reported.
       "solid/no-array-handlers": "error",
       "solid/no-destructure": "error",
       "solid/no-innerhtml": "error",
       "solid/no-react-deps": "error",
       "solid/no-react-specific-props": "error",
+      // Replaces the core rule, which reports `let el; <div ref={el} />`
+      // because it does not count a ref as an assignment.
+      "no-unassigned-vars": "off",
+      "solid/no-unassigned-vars": "error",
       "solid/prefer-for": "error",
       "solid/prefer-show": "error",
       // `init` takes the tick accessor and reads it inside createEffect(on(...));
-      // the rule auto-trusts only create*/use* names.
+      // the rule auto-trusts only create*/use* names. With this option it trusts
+      // every function named `init`, so give that name only to a function that
+      // reads its reactive arguments inside a tracked scope.
       "solid/reactivity": ["error", { customReactiveFunctions: ["init"] }],
       "solid/self-closing-comp": "error",
       "solid/style-prop": "error",
+      "solid/validate-jsx-nesting": "error",
     },
     ignorePatterns: [
       "src/routeTree.gen.ts",
