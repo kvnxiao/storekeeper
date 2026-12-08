@@ -6,7 +6,7 @@
 /// - An enum with the specified variants
 /// - Serde serialization with `{ type, data }` tagged format
 /// - Implementation of `DisplayableResource` trait
-/// - Standard derives (Debug, Clone, Serialize, Deserialize)
+/// - Standard derives (Debug, Clone, `PartialEq`, Eq, Serialize, Deserialize)
 ///
 /// Optionally, with `/ TypeName` syntax, also generates a companion type-only
 /// enum.
@@ -79,7 +79,7 @@ macro_rules! game_resource_enum {
         }
     ) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, ::serde::Serialize, ::serde::Deserialize)]
+        #[derive(Debug, Clone, PartialEq, Eq, ::serde::Serialize, ::serde::Deserialize)]
         #[serde(rename_all = "snake_case", tag = "type", content = "data")]
         $vis enum $name {
             $(

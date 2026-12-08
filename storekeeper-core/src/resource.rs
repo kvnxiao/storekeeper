@@ -20,7 +20,7 @@ pub trait DisplayableResource {
 ///
 /// All stamina resources (Resin, Trailblaze Power, Battery, Waveplates)
 /// share these common fields.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StaminaResource {
     /// Current amount of the resource.
@@ -77,7 +77,7 @@ impl StaminaResource {
 }
 
 /// Shared cooldown data for items like Parametric Transformer.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CooldownResource {
     /// Whether the item is ready to use.
@@ -113,7 +113,7 @@ impl CooldownResource {
 }
 
 /// Expedition tracking data.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExpeditionResource {
     /// Number of currently active expeditions.

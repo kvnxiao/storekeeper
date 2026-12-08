@@ -13,8 +13,7 @@ mod macros;
 mod region;
 mod resource;
 mod resource_types;
-
-pub mod serde_utils;
+mod time;
 
 pub use config::AppConfig;
 pub use config::ClaimTime;
@@ -53,3 +52,4 @@ pub use resource_types::GenshinResourceType;
 pub use resource_types::HsrResourceType;
 pub use resource_types::WuwaResourceType;
 pub use resource_types::ZzzResourceType;
+pub use time::seconds_after;
