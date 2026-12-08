@@ -15,7 +15,9 @@ export const DetectedRegion: VoidComponent<DetectedRegionProps> = (props) => {
 
   return (
     <Switch>
-      <Match when={region.data}>
+      {/* Reading data while a new UID's query is pending suspends the route,
+          which unmounts the settings form and moves focus out of the UID field. */}
+      <Match when={region.isSuccess && region.data}>
         {(detected) => (
           <p class="text-xs text-zinc-500 dark:text-zinc-400">
             {m.settings_game_region_detected({ region: detected() })}

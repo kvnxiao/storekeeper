@@ -1,5 +1,6 @@
 import { QueryClientProvider } from "@tanstack/solid-query";
 import { render, screen } from "@solidjs/testing-library";
+import { createSignal, Suspense } from "solid-js";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { queryClient } from "@/modules/core/core.queryClient";
 import { GameId } from "@/modules/games/games.types";
@@ -46,5 +47,26 @@ describe("DetectedRegion", () => {
     mount(GameId.GenshinImpact, "");
 
     expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("keeps the surrounding page mounted while a new UID's region loads", async () => {
+    invoke.mockResolvedValueOnce("china_hmt").mockReturnValue(new Promise(() => {}));
+    const [uid, setUid] = createSignal("900000001");
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback={<p>suspended</p>}>
+          <p>settings form</p>
+          <DetectedRegion gameId={GameId.GenshinImpact} uid={uid()} />
+        </Suspense>
+      </QueryClientProvider>
+    ));
+    expect(await screen.findByText(/china_hmt/)).toBeInTheDocument();
+
+    setUid("900000002");
+
+    await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("settings form")).toBeInTheDocument();
+    expect(screen.queryByText("suspended")).toBeNull();
+    expect(screen.queryByText(/china_hmt/)).toBeNull();
   });
 });
