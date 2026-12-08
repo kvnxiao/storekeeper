@@ -1,4 +1,5 @@
-import { render, screen, within } from "@solidjs/testing-library";
+import { render, screen, waitFor, within } from "@solidjs/testing-library";
+import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "@tanstack/solid-query";
 import {
   createMemoryHistory,
@@ -9,7 +10,8 @@ import {
 } from "@tanstack/solid-router";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { queryClient } from "@/modules/core/core.queryClient";
-import type { AppConfig, SecretsConfig } from "@/modules/settings/settings.types";
+import type { SettingsDraft } from "@/modules/settings/settings.query";
+import type { AppConfig, SaveResult, SecretsConfig } from "@/modules/settings/settings.types";
 import { emptyHoyolabConfig, emptyWuwaConfig } from "@/modules/settings/settings.utils";
 import { SettingsPage } from "@/modules/settings/components/SettingsPage";
 
@@ -35,8 +37,12 @@ const SECRETS: SecretsConfig = {
   kuro: { oauth_code: "" },
 };
 
+const SAVED: SaveResult = { effective_locale: "en" };
+
+const saveAndApply = vi.hoisted(() => vi.fn<(draft: unknown) => Promise<unknown>>());
+
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async (command: string) => {
+  invoke: vi.fn(async (command: string, args?: unknown) => {
     switch (command) {
       case "get_config":
         return CONFIG;
@@ -44,6 +50,8 @@ vi.mock("@tauri-apps/api/core", () => ({
         return SECRETS;
       case "get_all_resources":
         return { games: {} };
+      case "save_and_apply":
+        return saveAndApply(args);
       default:
         return {};
     }
@@ -80,8 +88,31 @@ function gameSection(title: string): HTMLElement {
   return card;
 }
 
+function genshinUid(): HTMLElement {
+  return within(gameSection("Genshin Impact")).getByLabelText("UID");
+}
+
+/** The bar slides below the window edge with `translate-y-full` while the form is unchanged. */
+function unsavedChangesBarIsShown(): boolean {
+  const bar = screen.getByRole("button", { name: "Save Changes" }).closest(".fixed");
+  if (!(bar instanceof HTMLElement)) {
+    throw new Error("no unsaved-changes bar");
+  }
+  return !bar.classList.contains("translate-y-full");
+}
+
+async function editGenshinUid(uid: string): Promise<void> {
+  const user = userEvent.setup();
+  await user.clear(genshinUid());
+  await user.type(genshinUid(), uid);
+}
+
 describe("SettingsPage", () => {
-  beforeEach(() => queryClient.clear());
+  beforeEach(() => {
+    queryClient.clear();
+    saveAndApply.mockReset();
+    saveAndApply.mockResolvedValue(SAVED);
+  });
 
   it("binds every game section to its own config entry", async () => {
     await renderSettingsPage();
@@ -101,5 +132,63 @@ describe("SettingsPage", () => {
     expect(
       within(gameSection("Wuthering Waves")).queryByText("Auto-claim daily rewards"),
     ).toBeNull();
+  });
+
+  it("shows the unsaved-changes bar only while the form differs from the saved settings", async () => {
+    await renderSettingsPage();
+    expect(unsavedChangesBarIsShown()).toBe(false);
+
+    await editGenshinUid("800000001");
+    expect(unsavedChangesBarIsShown()).toBe(true);
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Undo Changes" }));
+    expect(genshinUid()).toHaveValue("genshin-uid");
+    expect(unsavedChangesBarIsShown()).toBe(false);
+  });
+
+  it("saves the edited settings and keeps them as the new baseline", async () => {
+    await renderSettingsPage();
+    await editGenshinUid("800000001");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(unsavedChangesBarIsShown()).toBe(false));
+    expect(saveAndApply).toHaveBeenCalledOnce();
+    const draft = saveAndApply.mock.calls[0]?.[0] as SettingsDraft;
+    expect(draft.config.games.genshin_impact?.uid).toBe("800000001");
+    expect(draft.config.games.honkai_star_rail?.uid).toBe("hsr-uid");
+    expect(draft.secrets).toEqual(SECRETS);
+    expect(genshinUid()).toHaveValue("800000001");
+  });
+
+  it("blocks edits until the save finishes", async () => {
+    const save = Promise.withResolvers<SaveResult>();
+    saveAndApply.mockReturnValueOnce(save.promise);
+    await renderSettingsPage();
+    await editGenshinUid("800000001");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save Changes" }));
+
+    await waitFor(() => expect(genshinUid()).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Undo Changes" })).toBeDisabled();
+    save.resolve(SAVED);
+    await waitFor(() => expect(genshinUid()).toBeEnabled());
+  });
+
+  it("keeps the edits and reports the backend message when the save fails", async () => {
+    saveAndApply.mockRejectedValueOnce({
+      code: "IO_ERROR",
+      message: "Access is denied. (os error 5)",
+    });
+    await renderSettingsPage();
+    await editGenshinUid("800000001");
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Save Changes" }));
+
+    expect(
+      await screen.findByText("Failed to save settings: Access is denied. (os error 5)"),
+    ).toBeInTheDocument();
+    expect(genshinUid()).toHaveValue("800000001");
+    expect(unsavedChangesBarIsShown()).toBe(true);
   });
 });
