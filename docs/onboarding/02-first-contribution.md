@@ -13,7 +13,7 @@ Adding a game for an existing provider changes both the backend and the frontend
    - Add a `failure_kind` method to its error type that returns whether a failure means rejected credentials, a temporary problem, or something unexpected (see [04-data-flow.md](../architecture/04-data-flow.md)). Then add a branch for that error type in `storekeeper-app-tauri/src/fetch_status.rs`; without it, every failure from the provider is reported as unexpected.
    - Add the provider's games to the credential-change handling in `storekeeper-app-tauri/src/config_diff.rs`, so saving new credentials allows a new rejected-credentials notification.
    - Add a `notification_{provider}_credentials_rejected` message to every locale file. The OS notification and the game's dashboard alert both show it.
-3. **Resources**: map the API response into the shared resource shapes, wrapped in the tagged resource enum for the game. Add the matching resource identifiers used as config keys.
+3. **Resources**: map the API response into the shared resource shapes, wrapped in the tagged resource enum for the game, in a `build_resources(response, now)` function. Keep the raw values the API sends in the response type, and convert "seconds until" values into instants with `seconds_after` from `storekeeper-core`, so fixture tests can check exact timestamps. Add the matching resource identifiers used as config keys.
 4. **Identity**: add the game to the game identifier enum and to its provider grouping. The grouping is what gives the game correct rate limit behaviour.
 5. **Config**: add the game config section and its defaults, including whether it supports daily rewards.
 6. **Registration**: register the client from config in the Tauri client factory.
