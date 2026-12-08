@@ -545,19 +545,53 @@ pub fn ensure_configs_exist() -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod test_support {
+    use camino::Utf8Path;
+    use camino::Utf8PathBuf;
+    use std::sync::atomic::AtomicU32;
+    use std::sync::atomic::Ordering;
 
-    /// Returns a unique, non-colliding temp directory path for a test.
-    fn unique_temp_dir(tag: &str) -> Utf8PathBuf {
-        use std::sync::atomic::AtomicU32;
-        use std::sync::atomic::Ordering;
-        static COUNTER: AtomicU32 = AtomicU32::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let base =
-            Utf8PathBuf::from_path_buf(std::env::temp_dir()).expect("temp dir should be UTF-8");
-        base.join(format!("storekeeper-test-{tag}-{}-{n}", std::process::id()))
+    /// A unique path under the system temp directory, removed with everything
+    /// under it when dropped. A test creates the directory only if it needs it.
+    pub(super) struct TempDir(Utf8PathBuf);
+
+    impl TempDir {
+        pub(super) fn new(tag: &str) -> Self {
+            static COUNTER: AtomicU32 = AtomicU32::new(0);
+            let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+            let base =
+                Utf8PathBuf::from_path_buf(std::env::temp_dir()).expect("temp dir should be UTF-8");
+            let dir = Self(base.join(format!("storekeeper-test-{tag}-{}-{n}", std::process::id())));
+            // Drop does not run when a test run is killed, so a later process
+            // with the same id can find this path already filled.
+            dir.remove();
+            dir
+        }
+
+        pub(super) fn path(&self) -> &Utf8Path {
+            &self.0
+        }
+
+        fn remove(&self) {
+            match fs_err::remove_dir_all(&self.0) {
+                Ok(()) => {}
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => eprintln!("failed to clean up temp dir {}: {err}", self.0),
+            }
+        }
     }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            self.remove();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_support::TempDir;
+    use super::*;
 
     #[test]
     fn app_config_without_notifications_section() {
@@ -572,8 +606,8 @@ mod tests {
 
     #[test]
     fn app_config_save_load_roundtrip_through_temp_dir() {
-        let dir = unique_temp_dir("config");
-        let path = dir.join("config.toml");
+        let dir = TempDir::new("config");
+        let path = dir.path().join("config.toml");
 
         let mut config = AppConfig::default();
         config.general.poll_interval_secs = 999;
@@ -585,16 +619,12 @@ mod tests {
         assert_eq!(loaded.general.poll_interval_secs, 999);
         assert_eq!(loaded.general.log_level, "debug");
         assert_eq!(loaded, config);
-
-        // Best-effort cleanup of the temp directory.
-        if let Err(err) = fs_err::remove_dir_all(&dir) {
-            eprintln!("failed to clean up temp dir {dir}: {err}");
-        }
     }
 
     #[test]
     fn app_config_load_missing_path_errors() {
-        let path = unique_temp_dir("missing").join("does-not-exist.toml");
+        let dir = TempDir::new("missing");
+        let path = dir.path().join("does-not-exist.toml");
         let result = AppConfig::load_from_path(&path);
         assert!(
             matches!(result, Err(Error::ConfigNotFound { .. })),

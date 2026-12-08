@@ -93,8 +93,10 @@ impl SecretsConfig {
     /// Returns an error if the directory cannot be created or the file cannot
     /// be written.
     pub fn create_default_if_missing() -> Result<bool> {
-        let path = Self::secrets_path()?;
+        Self::create_default_if_missing_at(&Self::secrets_path()?)
+    }
 
+    fn create_default_if_missing_at(path: &Utf8Path) -> Result<bool> {
         if path.exists() {
             return Ok(false);
         }
@@ -104,9 +106,9 @@ impl SecretsConfig {
         }
 
         let content = Self::default_secrets_content();
-        fs_err::write(&path, content)?;
+        fs_err::write(path, content)?;
 
-        let _ = Self::load_from_path(&path)?;
+        let _ = Self::load_from_path(path)?;
 
         tracing::info!("Created default secrets file at: {path}");
         Ok(true)
@@ -207,5 +209,196 @@ impl KuroSecrets {
         } else {
             Some(&self.oauth_code)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::test_support::TempDir;
+    use std::collections::BTreeSet;
+
+    fn filled_secrets() -> SecretsConfig {
+        SecretsConfig {
+            hoyolab: HoyolabSecrets {
+                ltuid: "12345".to_string(),
+                ltoken: "v2_token".to_string(),
+                ltmid: "mid_value".to_string(),
+            },
+            kuro: KuroSecrets {
+                oauth_code: "oauth".to_string(),
+            },
+        }
+    }
+
+    #[test]
+    fn reads_the_hoyolab_cookie_names_and_the_kuro_override() {
+        let secrets: SecretsConfig = toml::from_str(
+            r#"
+                [hoyolab]
+                ltuid_v2 = "12345"
+                ltoken_v2 = "v2_token"
+                ltmid_v2 = "mid_value"
+
+                [kuro]
+                oauth_code = "oauth"
+            "#,
+        )
+        .expect("fixture should parse");
+
+        assert_eq!(secrets, filled_secrets());
+    }
+
+    #[test]
+    fn missing_sections_and_fields_read_as_empty() {
+        let secrets: SecretsConfig = toml::from_str(
+            r#"
+                [hoyolab]
+                ltuid_v2 = "12345"
+            "#,
+        )
+        .expect("fixture should parse");
+
+        let expected = SecretsConfig {
+            hoyolab: HoyolabSecrets {
+                ltuid: "12345".to_string(),
+                ..HoyolabSecrets::default()
+            },
+            kuro: KuroSecrets::default(),
+        };
+        assert_eq!(secrets, expected);
+    }
+
+    #[test]
+    fn save_creates_missing_directories_and_load_reads_the_file_back() {
+        let dir = TempDir::new("secrets-roundtrip");
+        let path = dir.path().join("nested").join("secrets.toml");
+
+        filled_secrets()
+            .save_to_path(&path)
+            .expect("secrets should save into a new directory");
+        let loaded = SecretsConfig::load_from_path(&path).expect("saved secrets should load");
+
+        assert_eq!(loaded, filled_secrets());
+    }
+
+    #[test]
+    fn loading_a_missing_file_reports_config_not_found() {
+        let dir = TempDir::new("secrets-missing");
+
+        let result = SecretsConfig::load_from_path(&dir.path().join("secrets.toml"));
+
+        assert!(
+            matches!(result, Err(Error::ConfigNotFound { .. })),
+            "expected ConfigNotFound, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn loading_malformed_toml_reports_a_parse_error() {
+        let dir = TempDir::new("secrets-malformed");
+        let path = dir.path().join("secrets.toml");
+        fs_err::create_dir_all(dir.path()).expect("temp dir should be creatable");
+        fs_err::write(&path, "[hoyolab\nltuid_v2 = ").expect("fixture should be writable");
+
+        let result = SecretsConfig::load_from_path(&path);
+
+        assert!(
+            matches!(result, Err(Error::TomlDeserialize(_))),
+            "expected TomlDeserialize, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn secrets_file_sits_next_to_the_config_file() {
+        let secrets_path = SecretsConfig::secrets_path().expect("secrets path should resolve");
+        let config_path =
+            crate::config::AppConfig::config_path().expect("config path should resolve");
+
+        assert_eq!(secrets_path.file_name(), Some("secrets.toml"));
+        assert_eq!(secrets_path.parent(), config_path.parent());
+    }
+
+    #[test]
+    fn first_run_writes_the_commented_template() {
+        let dir = TempDir::new("secrets-template");
+        let path = dir.path().join("secrets.toml");
+
+        let created =
+            SecretsConfig::create_default_if_missing_at(&path).expect("template should be written");
+
+        assert!(created, "a missing file should be created");
+        let content = fs_err::read_to_string(&path).expect("template should be readable");
+        assert_eq!(content, SecretsConfig::default_secrets_content());
+        let loaded = SecretsConfig::load_from_path(&path).expect("template should load");
+        assert_eq!(loaded, SecretsConfig::default());
+    }
+
+    #[test]
+    fn first_run_does_not_overwrite_existing_secrets() {
+        let dir = TempDir::new("secrets-existing");
+        let path = dir.path().join("secrets.toml");
+        filled_secrets()
+            .save_to_path(&path)
+            .expect("fixture should save");
+
+        let created = SecretsConfig::create_default_if_missing_at(&path)
+            .expect("existing file should be kept");
+
+        assert!(!created, "an existing file should be reported as kept");
+        let loaded = SecretsConfig::load_from_path(&path).expect("existing secrets should load");
+        assert_eq!(loaded, filled_secrets());
+    }
+
+    fn section_keys(table: &toml::Table, section: &str) -> BTreeSet<String> {
+        table
+            .get(section)
+            .and_then(toml::Value::as_table)
+            .unwrap_or_else(|| panic!("table should have a [{section}] section"))
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn template_lists_every_hoyolab_cookie_and_leaves_the_kuro_override_unset() {
+        let template: toml::Table = toml::from_str(SecretsConfig::default_secrets_content())
+            .expect("template should parse");
+        let saved =
+            toml::Table::try_from(SecretsConfig::default()).expect("secrets should serialize");
+
+        assert_eq!(
+            section_keys(&template, "hoyolab"),
+            section_keys(&saved, "hoyolab")
+        );
+        assert!(
+            section_keys(&template, "kuro").is_empty(),
+            "the oauth_code override should stay commented out"
+        );
+    }
+
+    #[test]
+    fn hoyolab_is_configured_once_ltuid_and_ltoken_are_set() {
+        let mut secrets = HoyolabSecrets::default();
+        assert!(!secrets.is_configured());
+
+        secrets.ltuid = "12345".to_string();
+        assert!(!secrets.is_configured(), "ltoken is still empty");
+
+        secrets.ltoken = "v2_token".to_string();
+        assert!(secrets.is_configured(), "ltmid is optional");
+    }
+
+    #[test]
+    fn kuro_override_applies_only_when_oauth_code_is_set() {
+        let unset = KuroSecrets::default();
+        assert!(!unset.has_override());
+        assert_eq!(unset.oauth_code_override(), None);
+
+        let set = KuroSecrets {
+            oauth_code: "oauth".to_string(),
+        };
+        assert!(set.has_override());
+        assert_eq!(set.oauth_code_override(), Some("oauth"));
     }
 }
