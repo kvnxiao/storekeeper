@@ -12,6 +12,7 @@ Storekeeper is a cross-platform desktop application built with [Tauri](https://t
 | [pnpm](https://pnpm.io/) | See `frontend/package.json` `packageManager` field for version |
 | [Vite+](https://viteplus.dev/) | `vp` CLI: frontend checks, fixes, tests, and dependency updates |
 | [just](https://github.com/casey/just) | Command runner |
+| [cargo-shear](https://github.com/Boshen/cargo-shear) | Finds unused Rust dependencies for `just lint` |
 | [tauri-cli](https://v2.tauri.app/reference/cli/) | Tauri commands |
 | [Platform deps](https://v2.tauri.app/start/prerequisites/) | OS-specific Tauri build dependencies |
 
@@ -34,7 +35,7 @@ rustup toolchain install nightly --profile minimal --component rustfmt
 
 ```bash
 just dev      # Run tauri desktop app in dev mode
-just lint     # Run clippy and check formatting
+just lint     # Run clippy, check formatting, and find unused dependencies
 just fix      # Lint and apply fixes + formatting
 just test     # Run Rust tests
 just doc      # Build Rust documentation, failing on rustdoc warnings

@@ -92,13 +92,16 @@ function genshinUid(): HTMLElement {
   return within(gameSection("Genshin Impact")).getByLabelText("UID");
 }
 
-/** The bar slides below the window edge with `translate-y-full` while the form is unchanged. */
+/** jsdom does not implement `inert`, so this reads the property Solid sets instead of the attribute. */
 function unsavedChangesBarIsShown(): boolean {
-  const bar = screen.getByRole("button", { name: "Save Changes" }).closest(".fixed");
-  if (!(bar instanceof HTMLElement)) {
-    throw new Error("no unsaved-changes bar");
+  let element: HTMLElement | null = screen.getByRole("button", { name: "Save Changes" });
+  while (element !== null) {
+    if (element.inert) {
+      return false;
+    }
+    element = element.parentElement;
   }
-  return !bar.classList.contains("translate-y-full");
+  return true;
 }
 
 async function editGenshinUid(uid: string): Promise<void> {

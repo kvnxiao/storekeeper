@@ -5,7 +5,8 @@ const groupStyle = "inline-flex rounded-lg bg-zinc-100 p-0.5 dark:bg-zinc-800";
 
 const buttonStyle = [
   "cursor-default rounded-md px-2.5 py-1 text-xs font-medium text-zinc-500 outline-none transition-colors",
-  "hover:bg-zinc-200/50 dark:hover:bg-zinc-700/50",
+  "enabled:hover:bg-zinc-200/50 dark:enabled:hover:bg-zinc-700/50",
+  "disabled:cursor-not-allowed disabled:opacity-50",
   "data-[pressed]:bg-white data-[pressed]:text-zinc-950 data-[pressed]:shadow-sm",
   "dark:text-zinc-400 dark:data-[pressed]:bg-zinc-700 dark:data-[pressed]:text-white",
 ].join(" ");

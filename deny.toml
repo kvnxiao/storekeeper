@@ -24,9 +24,6 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance" },
-    # proc-macro-error, a build-time transitive of gtk 0.18 (glib-macros) that
-    # Tauri pulls in; re-check on Tauri updates.
-    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error, build-time transitive" },
 ]
 
 [licenses]

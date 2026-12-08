@@ -4081,7 +4081,6 @@ dependencies = [
  "icu_plurals",
  "icu_time",
  "jiff 1.1.0",
- "reqwest",
  "serde",
  "serde_json",
  "storekeeper-client-core",

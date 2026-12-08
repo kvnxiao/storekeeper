@@ -178,6 +178,7 @@ const SettingsForm: VoidComponent<SettingsFormProps> = (props) => {
             "transition-transform duration-300 ease-out motion-reduce:transition-none",
             isDefaultValue() ? "translate-y-full" : "translate-y-0",
           )}
+          inert={isDefaultValue()}
         >
           <div class="flex items-center gap-3">
             <Tooltip content={m.settings_unsaved_changes()} triggerClass="flex items-center">
