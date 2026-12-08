@@ -52,4 +52,5 @@ pub use resource_types::GenshinResourceType;
 pub use resource_types::HsrResourceType;
 pub use resource_types::WuwaResourceType;
 pub use resource_types::ZzzResourceType;
+pub use time::Seconds;
 pub use time::seconds_after;

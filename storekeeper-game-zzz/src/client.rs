@@ -7,6 +7,7 @@ use storekeeper_client_hoyolab::HoyolabGame;
 use storekeeper_client_hoyolab::HoyolabGameClient;
 use storekeeper_core::GameId;
 use storekeeper_core::Region;
+use storekeeper_core::Seconds;
 use storekeeper_core::StaminaResource;
 use storekeeper_core::seconds_after;
 
@@ -17,17 +18,76 @@ const BATTERY_REGEN_SECONDS: u32 = 360;
 #[derive(Debug, Deserialize)]
 pub struct NoteResponse {
     energy: EnergyInfo,
+    /// Engagement, the daily activity points.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    vitality: Option<Progress>,
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    weekly_task: Option<WeeklyTask>,
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    bounty_commission: Option<BountyCommission>,
+    /// Hollow Zero investigation points.
+    #[expect(
+        dead_code,
+        reason = "HoYoLab response field kept for future supplementary UI"
+    )]
+    survey_points: Option<SurveyPoints>,
 }
 
 #[derive(Debug, Deserialize)]
 struct EnergyInfo {
-    progress: EnergyProgress,
+    progress: Progress,
     /// Seconds until the battery is full.
-    restore: u64,
+    restore: Seconds,
+}
+
+#[expect(
+    dead_code,
+    reason = "HoYoLab response field kept for future supplementary UI"
+)]
+#[derive(Debug, Deserialize)]
+struct WeeklyTask {
+    cur_point: u32,
+    max_point: u32,
+    /// Seconds until the weekly points reset.
+    refresh_time: Seconds,
+}
+
+#[expect(
+    dead_code,
+    reason = "HoYoLab response field kept for future supplementary UI"
+)]
+#[derive(Debug, Deserialize)]
+struct BountyCommission {
+    /// Bounty commissions completed this week.
+    num: u32,
+    total: u32,
+    /// Seconds until the bounty commissions reset.
+    refresh_time: Seconds,
+    unlock: Option<bool>,
+}
+
+#[expect(
+    dead_code,
+    reason = "HoYoLab response field kept for future supplementary UI"
+)]
+#[derive(Debug, Deserialize)]
+struct SurveyPoints {
+    num: u32,
+    total: u32,
+    is_max_level: bool,
 }
 
 #[derive(Debug, Deserialize)]
-struct EnergyProgress {
+struct Progress {
     current: u32,
     max: u32,
 }
@@ -55,7 +115,7 @@ impl HoyolabGame for Zzz {
         vec![ZzzResource::Battery(StaminaResource::new(
             note.energy.progress.current,
             note.energy.progress.max,
-            seconds_after(now, note.energy.restore),
+            seconds_after(now, note.energy.restore.get()),
             BATTERY_REGEN_SECONDS,
         ))]
     }
@@ -125,6 +185,32 @@ mod tests {
         assert_eq!(
             url,
             "https://sg-public-api.hoyolab.com/event/game_record_zzz/api/zzz/note?server=prod_gf_us&role_id=1000000001"
+        );
+    }
+
+    #[test]
+    fn maps_the_same_battery_from_a_note_with_every_declared_field() {
+        let note = note(json!({
+            "energy": {
+                "progress": { "current": 200, "max": 240 },
+                "restore": 14_400,
+            },
+            "vitality": { "current": 300, "max": 400 },
+            "weekly_task": { "cur_point": 600, "max_point": 1_300, "refresh_time": 86_400 },
+            "bounty_commission": { "num": 2, "total": 4, "refresh_time": 172_800, "unlock": true },
+            "survey_points": { "num": 5_000, "total": 8_000, "is_max_level": false },
+        }));
+
+        let resources = Zzz::build_resources(&note, at("2026-01-01T00:00:00Z"));
+
+        assert_eq!(
+            resources,
+            vec![ZzzResource::Battery(StaminaResource::new(
+                200,
+                240,
+                at("2026-01-01T04:00:00Z"),
+                360,
+            ))]
         );
     }
 }
