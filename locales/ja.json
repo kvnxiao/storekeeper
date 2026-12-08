@@ -9,6 +9,15 @@
   "dashboard_no_games": "ゲーム未設定",
   "dashboard_no_games_hint": "設定ファイルにゲームアカウント情報を追加してください。",
 
+  "dashboard_fetch_failed_label": "{game}を更新できませんでした",
+  "dashboard_fetch_temporary": "更新できませんでした。次回のポーリングで再試行します。",
+  "dashboard_fetch_unexpected": "予期しないエラーのため更新できませんでした。",
+  "dashboard_fetch_updated_ago": "{duration}前に更新",
+  "dashboard_fetch_updated_just_now": "たった今更新",
+  "dashboard_fetch_not_updated": "まだ更新されていません",
+  "dashboard_fetch_open_settings": "設定を開く",
+  "dashboard_fetch_view_logs": "ログを表示",
+
   "stamina_full": "満タン！",
   "stamina_full_in": "回復まで",
   "stamina_progress_label": "{name}：{current} / {max}",

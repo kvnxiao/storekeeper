@@ -33,6 +33,8 @@ Failures are per game. A game that errors keeps its last known values, and the r
 
 A successful fetch records the time of the game's last success and clears the failure. Every fetch, whether a poll or a manual refresh, keeps a game's stale values and status only while the game is still configured; removing a game drops them on the next fetch. See [03-core-components.md](03-core-components.md#notifications) for the notification a credential rejection sends.
 
+The dashboard shows the latest failure in the game's section. Rejected credentials show an alert that explains the failure and links to settings, and the section dims the game's stale values. A temporary or unexpected failure shows a warning icon in the section header. The icon opens a short explanation of the failure, the error message, and the time of the last success. For an unexpected failure, these details also include a button that opens the log viewer.
+
 ## Startup
 
 Config and secrets are loaded, the locale is resolved, autostart is synced with the config, registries are built, and the background tasks start. The first fetch runs after a short delay rather than at launch. The frontend registers its event listeners once at startup and asks the backend for the effective locale.

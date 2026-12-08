@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { GenshinResource, type ResourceType } from "@/modules/games/games.constants";
 import { GameId } from "@/modules/games/games.types";
 import {
+  describeFetchStatus,
   estimateStaminaCurrent,
   readyCooldownWhenDue,
   selectResource,
@@ -9,6 +10,8 @@ import {
 import {
   type AllResources,
   type CooldownResource,
+  type FailureKind,
+  type GameFetchStatus,
   isCooldownResource,
   isStaminaResource,
   type StaminaResource,
@@ -156,5 +159,91 @@ describe("readyCooldownWhenDue", () => {
 
   it("treats a missing resource as nothing to mark", () => {
     expect(readyCooldownWhenDue(null, NOW)).toBeNull();
+  });
+});
+
+describe("describeFetchStatus", () => {
+  const fmt = new Intl.DurationFormat("en", { style: "narrow" });
+  const FAILED_AT = NOW.subtract({ minutes: 1 }).toString();
+
+  function failed(kind: FailureKind, message: string, lastSuccess?: string): GameFetchStatus {
+    return { lastSuccess, lastError: { kind, message, at: FAILED_AT } };
+  }
+
+  it("shows nothing for a game without a status", () => {
+    expect(describeFetchStatus(undefined, "hoyolab", NOW, fmt)).toEqual({});
+  });
+
+  it("shows nothing for a game whose latest fetch succeeded", () => {
+    const status = { lastSuccess: NOW.subtract({ minutes: 5 }).toString() };
+    expect(describeFetchStatus(status, "hoyolab", NOW, fmt)).toEqual({});
+  });
+
+  it("alerts with the HoYoLab reason when HoYoLab rejects the credentials", () => {
+    const status = failed("CREDENTIALS_REJECTED", "retcode -100: please login");
+    expect(describeFetchStatus(status, "hoyolab", NOW, fmt)).toEqual({
+      alert: {
+        reason: "HoYoLab rejected your credentials. Update them in Settings.",
+        detail: "retcode -100: please login",
+      },
+    });
+  });
+
+  it("alerts with the Kuro reason when Kuro rejects the request", () => {
+    const status = failed("CREDENTIALS_REJECTED", "code 220: token invalid");
+    expect(describeFetchStatus(status, "kuro", NOW, fmt)).toEqual({
+      alert: {
+        reason:
+          "Kuro rejected the request. Your OAuth code may have expired; update it in Settings.",
+        detail: "code 220: token invalid",
+      },
+    });
+  });
+
+  it("warns about a temporary failure with the time since the last success", () => {
+    const status = failed("TEMPORARY", "HTTP 503", NOW.subtract({ minutes: 5 }).toString());
+    expect(describeFetchStatus(status, "hoyolab", NOW, fmt)).toEqual({
+      warning: {
+        reason: "Couldn't refresh. The next poll retries.",
+        detail: "HTTP 503",
+        updated: "Updated 5m ago",
+        showLogs: false,
+      },
+    });
+  });
+
+  it("warns about an unexpected failure and points to the logs", () => {
+    const lastSuccess = NOW.subtract({ hours: 2, minutes: 13, seconds: 40 }).toString();
+    const status = failed("UNEXPECTED", "missing field `current_resin`", lastSuccess);
+    expect(describeFetchStatus(status, "kuro", NOW, fmt)).toEqual({
+      warning: {
+        reason: "Couldn't refresh because of an unexpected error.",
+        detail: "missing field `current_resin`",
+        updated: "Updated 2h 13m ago",
+        showLogs: true,
+      },
+    });
+  });
+
+  it("says the game was never updated when it has no successful fetch", () => {
+    const status = failed("TEMPORARY", "connection refused");
+    expect(describeFetchStatus(status, "hoyolab", NOW, fmt).warning?.updated).toBe(
+      "Not updated yet",
+    );
+  });
+
+  it("says just now when the last success is under a minute old", () => {
+    const status = failed("TEMPORARY", "HTTP 429", NOW.subtract({ seconds: 40 }).toString());
+    expect(describeFetchStatus(status, "hoyolab", NOW, fmt).warning?.updated).toBe(
+      "Updated just now",
+    );
+  });
+
+  it("counts whole days once the last success is a day old", () => {
+    const lastSuccess = NOW.subtract({ hours: 27 }).toString();
+    const status = failed("TEMPORARY", "HTTP 503", lastSuccess);
+    expect(describeFetchStatus(status, "hoyolab", NOW, fmt).warning?.updated).toBe(
+      "Updated 1d 3h ago",
+    );
   });
 });

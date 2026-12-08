@@ -12,7 +12,7 @@ Adding a game for an existing provider changes both the backend and the frontend
 2. **API client**: if the provider is new, add a `storekeeper-client-{provider}` crate for authentication and requests. Otherwise reuse the existing provider client. A new provider also needs these additions to shared code:
    - Add a `failure_kind` method to its error type that returns whether a failure means rejected credentials, a temporary problem, or something unexpected (see [04-data-flow.md](../architecture/04-data-flow.md)). Then add a branch for that error type in `storekeeper-app-tauri/src/fetch_status.rs`; without it, every failure from the provider is reported as unexpected.
    - Add the provider's games to the credential-change handling in `storekeeper-app-tauri/src/config_diff.rs`, so saving new credentials allows a new rejected-credentials notification.
-   - Add a `notification_{provider}_credentials_rejected` message to every locale file.
+   - Add a `notification_{provider}_credentials_rejected` message to every locale file. The OS notification and the game's dashboard alert both show it.
 3. **Resources**: map the API response into the shared resource shapes, wrapped in the tagged resource enum for the game. Add the matching resource identifiers used as config keys.
 4. **Identity**: add the game to the game identifier enum and to its provider grouping. The grouping is what gives the game correct rate limit behaviour.
 5. **Config**: add the game config section and its defaults, including whether it supports daily rewards.
@@ -20,7 +20,7 @@ Adding a game for an existing provider changes both the backend and the frontend
 
 **Frontend**
 
-7. **Module**: add `frontend/src/modules/games/{name}/` with a section component and its resource selectors.
+7. **Module**: add `frontend/src/modules/games/{name}/` with a section component and its resource selectors. Wrap the section's cards in the shared dashboard game section, which shows the game's name, its daily reward claim status, and its latest fetch failure.
 8. **Wiring**: render the section on the dashboard and add a settings section for it. Reuse the shared game settings section if the game config matches an existing provider shape.
 9. **Config mirror**: mirror the new config section in the settings types, snake_case, matching the Rust names exactly.
 

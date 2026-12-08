@@ -9,6 +9,15 @@
   "dashboard_no_games": "No games configured",
   "dashboard_no_games_hint": "Add your game credentials in the config file to get started.",
 
+  "dashboard_fetch_failed_label": "Couldn't refresh {game}",
+  "dashboard_fetch_temporary": "Couldn't refresh. The next poll retries.",
+  "dashboard_fetch_unexpected": "Couldn't refresh because of an unexpected error.",
+  "dashboard_fetch_updated_ago": "Updated {duration} ago",
+  "dashboard_fetch_updated_just_now": "Updated just now",
+  "dashboard_fetch_not_updated": "Not updated yet",
+  "dashboard_fetch_open_settings": "Open settings",
+  "dashboard_fetch_view_logs": "View logs",
+
   "stamina_full": "Full!",
   "stamina_full_in": "Full in",
   "stamina_progress_label": "{name}: {current} of {max}",
