@@ -13,9 +13,9 @@ targets = [
 version = 2
 yanked = "deny"
 unmaintained = "all"
-# Each ignored advisory is `unmaintained` on a transitive crate that no
-# first-party dependency selects. A vulnerability advisory is never ignored
-# here.
+# Each ignored advisory is on a transitive crate that no first-party dependency
+# selects. Ignore a vulnerability advisory only when no released dependency
+# update fixes it, and state its impact and removal condition beside the entry.
 ignore = [
     # zbus 5 and its zvariant/zbus_names crates, pulled in by
     # tauri-plugin-notification (notify-rust) and tauri-plugin-single-instance.
@@ -24,6 +24,11 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant via zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names via zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive via zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance" },
+    # Denial of service, Linux builds only: a D-Bus message with an unknown header
+    # field or flag makes zbus 5 stop reading from its connection. Only zbus
+    # 6.9.0 and later are patched. Remove this entry once Cargo.lock has no older
+    # zbus.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5 in tauri-plugin-notification and tauri-plugin-single-instance; no patched 5.x release" },
 ]
 
 [licenses]
